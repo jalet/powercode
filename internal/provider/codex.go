@@ -1,6 +1,7 @@
 package provider
 
 func init() {
+	Alias("openai", "codex")
 	Register(Provider{
 		Name:      "codex",
 		Runtime:   "node",

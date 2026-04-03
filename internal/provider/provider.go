@@ -19,14 +19,23 @@ type Provider struct {
 }
 
 var registry = map[string]Provider{}
+var aliases = map[string]string{} // alias → canonical name
 
 // Register adds a provider to the registry.
 func Register(p Provider) {
 	registry[p.Name] = p
 }
 
-// Lookup returns the provider for the given name, or an error if unknown.
+// Alias registers an alternative name that resolves to an existing provider.
+func Alias(alias, canonical string) {
+	aliases[alias] = canonical
+}
+
+// Lookup returns the provider for the given name (or alias), or an error if unknown.
 func Lookup(name string) (Provider, error) {
+	if canonical, ok := aliases[name]; ok {
+		name = canonical
+	}
 	p, ok := registry[name]
 	if !ok {
 		return Provider{}, fmt.Errorf("unknown provider %q; available: %v", name, Names())
