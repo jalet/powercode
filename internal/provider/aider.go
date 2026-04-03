@@ -4,6 +4,7 @@ func init() {
 	Register(Provider{
 		Name:      "aider",
 		Runtime:   "python",
+		Package:   "aider-chat",
 		Install:   "pip install --user aider-chat",
 		Command:   "aider",
 		ConfigDir: "/home/coder/.aider",

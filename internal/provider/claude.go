@@ -4,6 +4,7 @@ func init() {
 	Register(Provider{
 		Name:      "claude",
 		Runtime:   "node",
+		Package:   "@anthropic-ai/claude-code",
 		Install:   "npm install -g @anthropic-ai/claude-code@latest",
 		Command:   "claude",
 		ConfigDir: "/home/node/.claude",

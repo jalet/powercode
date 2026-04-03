@@ -4,6 +4,7 @@ func init() {
 	Register(Provider{
 		Name:      "gemini",
 		Runtime:   "node",
+		Package:   "@google/gemini-cli",
 		Install:   "npm install -g @google/gemini-cli@latest",
 		Command:   "gemini",
 		ConfigDir: "/home/node/.gemini",

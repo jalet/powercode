@@ -142,7 +142,7 @@ func runProject() error {
 		}
 	}
 
-	if err := docker.EnsureImage(cfg.Image, prov.Runtime, containerFS); err != nil {
+	if err := docker.EnsureImage(cfg.Image, prov, containerFS); err != nil {
 		return fmt.Errorf("ensuring image: %w", err)
 	}
 
@@ -220,7 +220,7 @@ func buildCmd() *cobra.Command {
 			if prov.Name == "claude" {
 				image = "powercode:latest"
 			}
-			return docker.Build(noCache, prov.Runtime, image, containerFS)
+			return docker.Build(noCache, image, prov, containerFS)
 		},
 	}
 	cmd.Flags().BoolVar(&noCache, "no-cache", false, "Disable Docker build cache")

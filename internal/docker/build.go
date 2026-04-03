@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/jalet/powercode/internal/provider"
 )
 
 // ImageExists returns true if the named Docker image is present locally.
@@ -20,17 +22,17 @@ func ImageExists(image string) bool {
 }
 
 // EnsureImage builds the image if it does not already exist.
-// runtime is the provider runtime ("node" or "python") and selects the Dockerfile.
-func EnsureImage(image, runtime string, fsys embed.FS) error {
+func EnsureImage(image string, prov provider.Provider, fsys embed.FS) error {
 	if ImageExists(image) {
 		return nil
 	}
-	return Build(false, runtime, image, fsys)
+	return Build(false, image, prov, fsys)
 }
 
 // Build extracts the embedded build context to a temp dir and runs docker build.
-// runtime selects Dockerfile.node ("node") or Dockerfile.python ("python").
-func Build(noCache bool, runtime, image string, fsys embed.FS) error {
+// Provider fields determine which Dockerfile is used and which --build-arg values
+// are passed (PROVIDER_NAME, PROVIDER_PACKAGE, PROVIDER_COMMAND, RTK_AGENT).
+func Build(noCache bool, image string, prov provider.Provider, fsys embed.FS) error {
 	tmp, err := os.MkdirTemp("", "powercode-build-*")
 	if err != nil {
 		return fmt.Errorf("creating build temp dir: %w", err)
@@ -43,13 +45,20 @@ func Build(noCache bool, runtime, image string, fsys embed.FS) error {
 	}
 
 	dockerfile := filepath.Join(tmp, "Dockerfile.node")
-	if runtime == "python" {
+	if prov.Runtime == "python" {
 		dockerfile = filepath.Join(tmp, "Dockerfile.python")
 	}
 
 	// --load is required with the docker-container buildx driver to store the
 	// result in the local Docker image store rather than only the build cache.
-	args := []string{"build", "-f", dockerfile, "--load", "-t", image}
+	args := []string{
+		"build", "-f", dockerfile, "--load", "-t", image,
+		"--build-arg", "PROVIDER_NAME=" + prov.Name,
+		"--build-arg", "PROVIDER_PACKAGE=" + prov.Package,
+		"--build-arg", "PROVIDER_VERSION=latest",
+		"--build-arg", "PROVIDER_COMMAND=" + prov.Command,
+		"--build-arg", "RTK_AGENT=" + prov.RTKAgent,
+	}
 	if noCache {
 		args = append(args, "--no-cache")
 	}

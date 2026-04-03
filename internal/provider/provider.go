@@ -9,6 +9,7 @@ import (
 type Provider struct {
 	Name      string   // unique key: "claude", "codex", "gemini", "aider"
 	Runtime   string   // "node" or "python" — selects Dockerfile
+	Package   string   // npm/pip package name (e.g. "@anthropic-ai/claude-code")
 	Install   string   // shell install command
 	Command   string   // binary name to exec
 	ConfigDir string   // container path for persistent config
