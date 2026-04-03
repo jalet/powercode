@@ -1,0 +1,329 @@
+package main
+
+import (
+	"bufio"
+	"embed"
+	"fmt"
+	"os"
+
+	"github.com/spf13/cobra"
+
+	"github.com/jalet/powercode/internal/config"
+	"github.com/jalet/powercode/internal/docker"
+	"github.com/jalet/powercode/internal/flags"
+	"github.com/jalet/powercode/internal/paths"
+	"github.com/jalet/powercode/internal/prompt"
+	"github.com/jalet/powercode/internal/provider"
+	"github.com/jalet/powercode/internal/secret"
+	"github.com/jalet/powercode/internal/version"
+)
+
+//go:embed build_context
+var containerFS embed.FS
+
+// run flags
+var (
+	flagName     string
+	flagFolders  []string
+	flagImage    string
+	flagProvider string
+	flagAPIKey   string
+
+	flagFirewall    *bool
+	flagFirewallVal = &flags.BoolPtrValue{Val: &flagFirewall}
+
+	flagRTK    *bool
+	flagRTKVal = &flags.BoolPtrValue{Val: &flagRTK}
+)
+
+func main() {
+	if err := rootCmd().Execute(); err != nil {
+		os.Exit(1)
+	}
+}
+
+func rootCmd() *cobra.Command {
+	root := &cobra.Command{
+		Use:   "powercode",
+		Short: "Run AI coding agents in isolated Docker containers",
+		Long: `powercode launches AI coding agents (Claude Code, Codex, Gemini, Aider) inside
+isolated Docker containers. Only the folders you choose are mounted; host
+secrets, env vars, and config files are never exposed.
+
+Configuration is loaded in this order (later overrides earlier):
+  1. Global config: $XDG_CONFIG_HOME/powercode/config.toml
+  2. Local config:  ./powercode.toml
+  3. Command-line flags
+
+Run 'powercode init' in a project directory to create a local config file.`,
+		Version: version.Version,
+		RunE:    runCmdFn,
+	}
+
+	addRunFlags(root)
+
+	root.AddCommand(
+		runCmd(),
+		buildCmd(),
+		initCmd(),
+		updateCmd(),
+		psCmd(),
+		stopCmd(),
+		shellCmd(),
+	)
+
+	return root
+}
+
+func addRunFlags(cmd *cobra.Command) {
+	cmd.Flags().StringVarP(&flagName, "name", "n", "", "Project name (defaults to config or prompts)")
+	cmd.Flags().StringArrayVarP(&flagFolders, "folder", "f", nil, "Folder to mount (repeatable)")
+	cmd.Flags().StringVarP(&flagImage, "image", "i", "", "Docker image to use")
+	cmd.Flags().StringVarP(&flagProvider, "provider", "p", "", "AI provider: claude, codex, gemini, aider")
+	cmd.Flags().StringVar(&flagAPIKey, "api-key", "", "API key (overrides env var)")
+	cmd.Flags().Var(flagFirewallVal, "firewall", "Enable/disable network firewall (true/false)")
+	cmd.Flags().Var(flagRTKVal, "rtk", "Enable/disable RTK hooks (true/false)")
+}
+
+func runCmdFn(_ *cobra.Command, _ []string) error {
+	return runProject()
+}
+
+func runProject() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("loading config: %w", err)
+	}
+
+	// Apply flag overrides
+	if flagName != "" {
+		cfg.Name = flagName
+	}
+	if len(flagFolders) > 0 {
+		cfg.Folders = flagFolders
+	}
+	if flagImage != "" {
+		cfg.Image = flagImage
+	}
+	if flagProvider != "" {
+		cfg.Provider = flagProvider
+	}
+	if flagFirewall != nil {
+		cfg.Firewall.Enabled = flagFirewall
+	}
+	if flagRTK != nil {
+		cfg.RTK.Enabled = flagRTK
+	}
+
+	config.ApplyDefaults(cfg)
+
+	prov, err := provider.Lookup(cfg.Provider)
+	if err != nil {
+		return err
+	}
+
+	apiKey := secret.ResolveAPIKey(cfg.APIKeyEnv, flagAPIKey)
+
+	// Interactive prompts if needed
+	if cfg.Name == "" || len(cfg.Folders) == 0 {
+		scanner := bufio.NewScanner(os.Stdin)
+		if cfg.Name == "" {
+			cfg.Name = prompt.String(scanner, "Project name")
+			if cfg.Name == "" {
+				return fmt.Errorf("project name is required")
+			}
+		}
+		if len(cfg.Folders) == 0 {
+			folders, err := prompt.Folders(scanner)
+			if err != nil {
+				return err
+			}
+			cfg.Folders = folders
+		}
+	}
+
+	if err := docker.EnsureImage(cfg.Image, containerFS); err != nil {
+		return fmt.Errorf("ensuring image: %w", err)
+	}
+
+	resolved, err := paths.ResolveFolders(cfg.Folders)
+	if err != nil {
+		return fmt.Errorf("resolving folders: %w", err)
+	}
+	mounts := paths.BuildMounts(resolved)
+
+	dataDir := paths.PersistentDataDir(cfg.Name)
+	histDir := paths.HistoryDir(cfg.Name)
+	npmDir := paths.NpmGlobalDir(cfg.Name)
+
+	for _, dir := range []string{dataDir, histDir, npmDir} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			return fmt.Errorf("creating persistent dir %s: %w", dir, err)
+		}
+	}
+
+	containerName := fmt.Sprintf("%s-%s", docker.ContainerPrefix, cfg.Name)
+	docker.PrintSummary(cfg, prov, mounts, containerName, apiKey)
+
+	runArgs, cleanup, err := docker.BuildRunArgs(cfg, prov, apiKey, mounts, dataDir, histDir, npmDir)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	return docker.Run(runArgs)
+}
+
+func runCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "run",
+		Short: "Launch an AI coding agent container",
+		Long:  "Launch the configured AI coding agent in an isolated Docker container.",
+		Example: `  # Use config from powercode.toml
+  powercode run
+
+  # Override provider and mount specific folder
+  powercode run -p codex -f ./myproject
+
+  # Quick launch with all flags
+  powercode run -n myapp -f . -p claude`,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			return runProject()
+		},
+	}
+	addRunFlags(cmd)
+	return cmd
+}
+
+func buildCmd() *cobra.Command {
+	var noCache bool
+	var buildProvider string
+
+	cmd := &cobra.Command{
+		Use:   "build",
+		Short: "Build the provider Docker image",
+		Long:  "Build the powercode Docker image for the configured or specified provider.",
+		Example: `  powercode build
+  powercode build --no-cache
+  powercode build --provider aider`,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			if buildProvider == "" {
+				cfg, _ := config.Load()
+				config.ApplyDefaults(cfg)
+				buildProvider = cfg.Provider
+			}
+			return docker.Build(noCache, containerFS)
+		},
+	}
+	cmd.Flags().BoolVar(&noCache, "no-cache", false, "Disable Docker build cache")
+	cmd.Flags().StringVarP(&buildProvider, "provider", "p", "", "Provider to build image for")
+	return cmd
+}
+
+func initCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "init",
+		Short: "Create a powercode.toml config file",
+		Long:  "Initialize a powercode.toml configuration file in the current directory.",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			if err := config.GenerateConfigFile(); err != nil {
+				return err
+			}
+			fmt.Println("Created powercode.toml")
+			return nil
+		},
+	}
+}
+
+func updateCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "update [project-name]",
+		Short: "Update the provider package in a project's persistent volume",
+		Long:  "Run npm update or pip install --upgrade for the provider package.",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			name := ""
+			if len(args) > 0 {
+				name = args[0]
+			} else {
+				cfg, err := config.Load()
+				if err != nil {
+					return err
+				}
+				name = cfg.Name
+			}
+			if name == "" {
+				return fmt.Errorf("project name required: provide as argument or set in powercode.toml")
+			}
+
+			cfg, err := config.Load()
+			if err != nil {
+				return err
+			}
+			config.ApplyDefaults(cfg)
+			cfg.Name = name
+
+			prov, err := provider.Lookup(cfg.Provider)
+			if err != nil {
+				return err
+			}
+
+			npmDir := paths.NpmGlobalDir(name)
+			if err := os.MkdirAll(npmDir, 0755); err != nil {
+				return err
+			}
+
+			var updateCmd string
+			if prov.Runtime == "node" {
+				updateCmd = fmt.Sprintf("npm update -g %s", prov.Command)
+			} else {
+				updateCmd = fmt.Sprintf("pip install --upgrade %s", prov.Command)
+			}
+
+			runArgs := []string{
+				"run", "--rm",
+				"-v", fmt.Sprintf("%s:/usr/local/share/npm-global", npmDir),
+				cfg.Image,
+				"sh", "-c", updateCmd,
+			}
+			return docker.Run(runArgs)
+		},
+	}
+}
+
+func psCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "ps",
+		Short: "List running powercode containers",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			output, err := docker.ListContainers()
+			if err != nil {
+				return err
+			}
+			fmt.Println(output)
+			return nil
+		},
+	}
+}
+
+func stopCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "stop <project-name>",
+		Short: "Stop a running powercode container",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			return docker.StopContainer(args[0])
+		},
+	}
+}
+
+func shellCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "shell <project-name>",
+		Short: "Open a shell in a running powercode container",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			return docker.ShellInto(args[0])
+		},
+	}
+}

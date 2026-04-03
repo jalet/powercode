@@ -1,0 +1,106 @@
+ARG NODE_VERSION=20
+
+# Stage 1: Build RTK from source
+FROM rust:1-bookworm AS rtk-builder
+ARG RTK_REPO=https://github.com/coder/rtk
+RUN cargo install --git ${RTK_REPO} rtk 2>/dev/null || \
+    echo "RTK build skipped (repo not available)" && \
+    touch /usr/local/cargo/bin/rtk
+
+# Stage 2: Node provider image
+FROM node:${NODE_VERSION}-bookworm
+
+ARG PROVIDER_NAME=claude
+ARG PROVIDER_PACKAGE=@anthropic-ai/claude-code
+ARG PROVIDER_VERSION=latest
+ARG PROVIDER_COMMAND=claude
+ARG RTK_AGENT=
+ARG NODE_VERSION=20
+
+ENV POWERCODE_PROVIDER=${PROVIDER_NAME}
+ENV POWERCODE_COMMAND=${PROVIDER_COMMAND}
+ENV RTK_TELEMETRY_DISABLED=1
+ENV npm_config_prefix=/usr/local/share/npm-global
+ENV PATH=/usr/local/share/npm-global/bin:${PATH}
+ENV SHELL=/bin/zsh
+ENV EDITOR=nano
+ENV VISUAL=nano
+ENV HISTFILE=/commandhistory/.bash_history
+ENV PROMPT_COMMAND="history -a"
+
+# Install system packages
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git \
+    less \
+    procps \
+    sudo \
+    fzf \
+    zsh \
+    jq \
+    nano \
+    vim \
+    unzip \
+    gnupg2 \
+    iptables \
+    ipset \
+    iproute2 \
+    dnsutils \
+    aggregate \
+    ca-certificates \
+    curl \
+    && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+       | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+       | tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
+    && apt-get update && apt-get install -y gh \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# Copy RTK binary
+COPY --from=rtk-builder /usr/local/cargo/bin/rtk /usr/local/bin/rtk
+
+# Create required directories
+RUN mkdir -p \
+    /workspace \
+    /home/node/.${PROVIDER_NAME} \
+    /home/node/.config/rtk \
+    /commandhistory \
+    /usr/local/share/npm-global \
+    && chown -R node:node \
+        /workspace \
+        /home/node \
+        /commandhistory \
+        /usr/local/share/npm-global
+
+# Sudoers: node can run init-firewall.sh without password
+RUN echo "node ALL=(root) NOPASSWD: /usr/local/bin/init-firewall.sh" \
+    > /etc/sudoers.d/powercode && chmod 0440 /etc/sudoers.d/powercode
+
+USER node
+WORKDIR /home/node
+
+# Install provider package
+RUN npm install -g ${PROVIDER_PACKAGE}@${PROVIDER_VERSION} 2>&1 | tail -5
+
+# Create seed copy for persistent volume init
+RUN cp -a /usr/local/share/npm-global /usr/local/share/npm-global-seed
+
+# Initialize RTK
+RUN if [ "${RTK_AGENT}" != "none" ] && command -v rtk >/dev/null 2>&1; then \
+        rtk init -g --auto-patch ${RTK_AGENT} 2>/dev/null || true; \
+    fi
+
+# Copy entrypoint scripts (as root)
+USER root
+COPY init-firewall.sh /usr/local/bin/init-firewall.sh
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/init-firewall.sh /usr/local/bin/entrypoint.sh
+
+USER node
+
+LABEL org.opencontainers.image.title="powercode"
+LABEL org.opencontainers.image.provider="${PROVIDER_NAME}"
+LABEL org.opencontainers.image.command="${PROVIDER_COMMAND}"
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+CMD ["sh", "-c", "exec $POWERCODE_COMMAND"]

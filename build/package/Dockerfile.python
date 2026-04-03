@@ -1,0 +1,97 @@
+ARG PYTHON_VERSION=3.12
+
+# Stage 1: Build RTK from source
+FROM rust:1-bookworm AS rtk-builder
+ARG RTK_REPO=https://github.com/coder/rtk
+RUN cargo install --git ${RTK_REPO} rtk 2>/dev/null || \
+    echo "RTK build skipped (repo not available)" && \
+    touch /usr/local/cargo/bin/rtk
+
+# Stage 2: Python provider image
+FROM python:${PYTHON_VERSION}-bookworm
+
+ARG PROVIDER_NAME=aider
+ARG PROVIDER_PACKAGE=aider-chat
+ARG PROVIDER_VERSION=latest
+ARG PROVIDER_COMMAND=aider
+ARG PYTHON_VERSION=3.12
+
+ENV POWERCODE_PROVIDER=${PROVIDER_NAME}
+ENV POWERCODE_COMMAND=${PROVIDER_COMMAND}
+ENV RTK_TELEMETRY_DISABLED=1
+ENV SHELL=/bin/zsh
+ENV EDITOR=nano
+ENV VISUAL=nano
+ENV HISTFILE=/commandhistory/.bash_history
+ENV PROMPT_COMMAND="history -a"
+ENV PATH=/home/coder/.local/bin:${PATH}
+
+# Create coder user (uid 1000)
+RUN groupadd -g 1000 coder && useradd -u 1000 -g coder -m -s /bin/zsh coder
+
+# Install system packages
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git \
+    less \
+    procps \
+    sudo \
+    fzf \
+    zsh \
+    jq \
+    nano \
+    vim \
+    unzip \
+    gnupg2 \
+    iptables \
+    ipset \
+    iproute2 \
+    dnsutils \
+    ca-certificates \
+    curl \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# Copy RTK binary
+COPY --from=rtk-builder /usr/local/cargo/bin/rtk /usr/local/bin/rtk
+
+# Create required directories
+RUN mkdir -p \
+    /workspace \
+    /home/coder/.${PROVIDER_NAME} \
+    /home/coder/.config/rtk \
+    /commandhistory \
+    && chown -R coder:coder \
+        /workspace \
+        /home/coder \
+        /commandhistory
+
+# Sudoers: coder can run init-firewall.sh without password
+RUN echo "coder ALL=(root) NOPASSWD: /usr/local/bin/init-firewall.sh" \
+    > /etc/sudoers.d/powercode && chmod 0440 /etc/sudoers.d/powercode
+
+USER coder
+WORKDIR /home/coder
+
+# Install provider package
+RUN if [ "${PROVIDER_VERSION}" = "latest" ]; then \
+        pip install --user --no-cache-dir ${PROVIDER_PACKAGE}; \
+    else \
+        pip install --user --no-cache-dir ${PROVIDER_PACKAGE}==${PROVIDER_VERSION}; \
+    fi
+
+# Create seed copy for persistent volume init
+RUN cp -a /home/coder/.local /home/coder/.local-seed
+
+# Copy entrypoint scripts (as root)
+USER root
+COPY init-firewall.sh /usr/local/bin/init-firewall.sh
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/init-firewall.sh /usr/local/bin/entrypoint.sh
+
+USER coder
+
+LABEL org.opencontainers.image.title="powercode"
+LABEL org.opencontainers.image.provider="${PROVIDER_NAME}"
+LABEL org.opencontainers.image.command="${PROVIDER_COMMAND}"
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+CMD ["sh", "-c", "exec $POWERCODE_COMMAND"]

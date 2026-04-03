@@ -1,0 +1,7 @@
+bin/
+*.out
+dist/
+.DS_Store
+.idea/
+.vscode/
+cmd/powercode/build_context/

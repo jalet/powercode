@@ -1,0 +1,147 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+
+	"github.com/BurntSushi/toml"
+)
+
+const (
+	LocalConfigFile  = "powercode.toml"
+	GlobalConfigDir  = "powercode"
+	GlobalConfigFile = "config.toml"
+)
+
+// Config holds the merged configuration for a powercode project.
+type Config struct {
+	Name       string         `toml:"name"`
+	Provider   string         `toml:"provider"`
+	Folders    []string       `toml:"folders"`
+	Image      string         `toml:"image"`
+	APIKeyEnv  string         `toml:"api_key_env"`
+	AutoUpdate bool           `toml:"auto_update"`
+	Firewall   FirewallConfig `toml:"firewall"`
+	RTK        RTKConfig      `toml:"rtk"`
+	Logging    LoggingConfig  `toml:"logging"`
+	AWS        AWSConfig      `toml:"aws"`
+}
+
+// FirewallConfig controls the container network firewall.
+type FirewallConfig struct {
+	Enabled      *bool    `toml:"enabled"`
+	ExtraDomains []string `toml:"extra_domains"`
+}
+
+// RTKConfig controls RTK (AI coding hooks) integration.
+type RTKConfig struct {
+	Enabled *bool `toml:"enabled"`
+}
+
+// LoggingConfig is a stub for Epic 14 (SIEM logging — not yet implemented).
+type LoggingConfig struct {
+	Driver  string            `toml:"driver"`
+	Tag     string            `toml:"tag"`
+	Options map[string]string `toml:"options"`
+}
+
+// AWSConfig is a stub for Epic 15 (AWS Bedrock — not yet implemented).
+type AWSConfig struct {
+	Enabled         bool   `toml:"enabled"`
+	Backend         string `toml:"backend"`
+	Region          string `toml:"region"`
+	AccessKeyEnv    string `toml:"access_key_env"`
+	SecretKeyEnv    string `toml:"secret_key_env"`
+	SessionTokenEnv string `toml:"session_token_env"`
+	SSOProfile      string `toml:"sso_profile"`
+	RoleARN         string `toml:"role_arn"`
+	RoleSessionName string `toml:"role_session_name"`
+}
+
+// Load reads the global config then the local config, merging local over global.
+func Load() (*Config, error) {
+	cfg := &Config{}
+
+	globalPath := GlobalConfigPath()
+	if err := decodeIfExists(globalPath, cfg); err != nil {
+		return nil, err
+	}
+
+	local := &Config{}
+	if err := decodeIfExists(LocalConfigFile, local); err != nil {
+		return nil, err
+	}
+	Merge(cfg, local)
+
+	return cfg, nil
+}
+
+func decodeIfExists(path string, dst interface{}) error {
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return nil
+	}
+	_, err := toml.DecodeFile(path, dst)
+	return err
+}
+
+// Merge applies non-zero fields from src onto dst.
+func Merge(dst, src *Config) {
+	if src.Name != "" {
+		dst.Name = src.Name
+	}
+	if src.Provider != "" {
+		dst.Provider = src.Provider
+	}
+	if len(src.Folders) > 0 {
+		dst.Folders = src.Folders
+	}
+	if src.Image != "" {
+		dst.Image = src.Image
+	}
+	if src.APIKeyEnv != "" {
+		dst.APIKeyEnv = src.APIKeyEnv
+	}
+	if src.AutoUpdate {
+		dst.AutoUpdate = true
+	}
+	if src.Firewall.Enabled != nil {
+		dst.Firewall.Enabled = src.Firewall.Enabled
+	}
+	if len(src.Firewall.ExtraDomains) > 0 {
+		dst.Firewall.ExtraDomains = src.Firewall.ExtraDomains
+	}
+	if src.RTK.Enabled != nil {
+		dst.RTK.Enabled = src.RTK.Enabled
+	}
+}
+
+// ApplyDefaults fills in zero-value fields with sensible defaults.
+func ApplyDefaults(cfg *Config) {
+	if cfg.Provider == "" {
+		cfg.Provider = "claude"
+	}
+	if cfg.Image == "" {
+		cfg.Image = "powercode:latest"
+	}
+	if cfg.Firewall.Enabled == nil {
+		cfg.Firewall.Enabled = BoolPtr(true)
+	}
+	if cfg.RTK.Enabled == nil {
+		cfg.RTK.Enabled = BoolPtr(true)
+	}
+}
+
+// GlobalConfigPath returns the OS-appropriate global config file path.
+func GlobalConfigPath() string {
+	base := os.Getenv("XDG_CONFIG_HOME")
+	if base == "" {
+		home, _ := os.UserHomeDir()
+		base = filepath.Join(home, ".config")
+	}
+	return filepath.Join(base, "powercode", "config.toml")
+}
+
+// BoolPtr returns a pointer to the given bool value.
+func BoolPtr(v bool) *bool {
+	return &v
+}

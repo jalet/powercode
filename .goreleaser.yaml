@@ -1,0 +1,48 @@
+version: 2
+
+project_name: powercode
+
+before:
+  hooks:
+    - cp -r build/package cmd/powercode/build_context
+
+builds:
+  - main: ./cmd/powercode
+    binary: powercode
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s
+      - -w
+      - -X github.com/jalet/powercode/internal/version.Version={{.Version}}
+      - -X github.com/jalet/powercode/internal/version.Commit={{.ShortCommit}}
+
+archives:
+  - formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^ci:"
+      - "^chore:"
+
+release:
+  github:
+    owner: jalet
+    name: powercode

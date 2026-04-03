@@ -1,0 +1,44 @@
+package provider
+
+import (
+	"fmt"
+	"sort"
+)
+
+// Provider describes a supported AI coding agent.
+type Provider struct {
+	Name      string   // unique key: "claude", "codex", "gemini", "aider"
+	Runtime   string   // "node" or "python" — selects Dockerfile
+	Install   string   // shell install command
+	Command   string   // binary name to exec
+	ConfigDir string   // container path for persistent config
+	APIKeyEnv string   // default env var name for the API key
+	Domains   []string // firewall whitelist domains
+	RTKAgent  string   // rtk init flag ("" = default, "--codex", "none" = skip)
+}
+
+var registry = map[string]Provider{}
+
+// Register adds a provider to the registry.
+func Register(p Provider) {
+	registry[p.Name] = p
+}
+
+// Lookup returns the provider for the given name, or an error if unknown.
+func Lookup(name string) (Provider, error) {
+	p, ok := registry[name]
+	if !ok {
+		return Provider{}, fmt.Errorf("unknown provider %q; available: %v", name, Names())
+	}
+	return p, nil
+}
+
+// Names returns a sorted list of registered provider names.
+func Names() []string {
+	names := make([]string, 0, len(registry))
+	for n := range registry {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
