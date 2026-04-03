@@ -82,16 +82,15 @@ WORKDIR /home/node
 # Install provider package
 RUN npm install -g ${PROVIDER_PACKAGE}@${PROVIDER_VERSION} 2>&1 | tail -5
 
-# Create seed copy for persistent volume init
-RUN cp -a /usr/local/share/npm-global /usr/local/share/npm-global-seed
-
 # Initialize RTK
 RUN if [ "${RTK_AGENT}" != "none" ] && command -v rtk >/dev/null 2>&1; then \
         rtk init -g --auto-patch ${RTK_AGENT} 2>/dev/null || true; \
     fi
 
-# Copy entrypoint scripts (as root)
+# Create seed copy as root (parent dir /usr/local/share is root-owned)
 USER root
+RUN cp -a /usr/local/share/npm-global /usr/local/share/npm-global-seed \
+    && chown -R node:node /usr/local/share/npm-global-seed
 COPY init-firewall.sh /usr/local/bin/init-firewall.sh
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/init-firewall.sh /usr/local/bin/entrypoint.sh

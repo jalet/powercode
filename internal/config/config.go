@@ -121,7 +121,11 @@ func ApplyDefaults(cfg *Config) {
 		cfg.Provider = "claude"
 	}
 	if cfg.Image == "" {
-		cfg.Image = "powercode:latest"
+		if cfg.Provider == "claude" {
+			cfg.Image = "powercode:latest"
+		} else {
+			cfg.Image = "powercode:" + cfg.Provider
+		}
 	}
 	if cfg.Firewall.Enabled == nil {
 		cfg.Firewall.Enabled = BoolPtr(true)

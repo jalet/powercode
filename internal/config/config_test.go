@@ -109,13 +109,32 @@ func TestApplyDefaults(t *testing.T) {
 		t.Errorf("expected provider=claude, got %q", cfg.Provider)
 	}
 	if cfg.Image != "powercode:latest" {
-		t.Errorf("expected image=powercode:latest, got %q", cfg.Image)
+		t.Errorf("expected image=powercode:latest for claude, got %q", cfg.Image)
 	}
 	if cfg.Firewall.Enabled == nil || !*cfg.Firewall.Enabled {
 		t.Error("expected firewall.enabled=true")
 	}
 	if cfg.RTK.Enabled == nil || !*cfg.RTK.Enabled {
 		t.Error("expected rtk.enabled=true")
+	}
+}
+
+func TestApplyDefaults_NonClaudeProvider(t *testing.T) {
+	for _, provider := range []string{"codex", "gemini", "aider"} {
+		cfg := &Config{Provider: provider}
+		ApplyDefaults(cfg)
+		expected := "powercode:" + provider
+		if cfg.Image != expected {
+			t.Errorf("provider=%s: expected image=%s, got %q", provider, expected, cfg.Image)
+		}
+	}
+}
+
+func TestApplyDefaults_ExplicitImagePreserved(t *testing.T) {
+	cfg := &Config{Provider: "gemini", Image: "myregistry/gemini:v1"}
+	ApplyDefaults(cfg)
+	if cfg.Image != "myregistry/gemini:v1" {
+		t.Errorf("explicit image should not be overridden, got %q", cfg.Image)
 	}
 }
 

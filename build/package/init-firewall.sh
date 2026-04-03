@@ -19,7 +19,7 @@ if [ -n "${DOCKER_DNS_RULE}" ]; then
         -j DNAT --to-destination 127.0.0.11:53 2>/dev/null || true
 fi
 
-# ─── Base allow rules ────────────────────────────────────────────────────────
+# ─── Base allow rules (before DROP policy) ──────────────────────────────────
 # Allow loopback
 iptables -A INPUT  -i lo -j ACCEPT
 iptables -A OUTPUT -o lo -j ACCEPT
@@ -28,21 +28,33 @@ iptables -A OUTPUT -o lo -j ACCEPT
 iptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 iptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 
-# Allow DNS (UDP + TCP)
+# Allow DNS (UDP + TCP) — needed before DROP policy for domain resolution below
 iptables -A OUTPUT -p udp --dport 53 -j ACCEPT
 iptables -A OUTPUT -p tcp --dport 53 -j ACCEPT
 
 # Allow SSH outbound
 iptables -A OUTPUT -p tcp --dport 22 -j ACCEPT
 
-# ─── Create ipset for allowed domains ───────────────────────────────────────
+# ─── Create ipset (hash:net supports both individual IPs and CIDRs) ──────────
 ipset destroy allowed-domains 2>/dev/null || true
-ipset create allowed-domains hash:ip
+ipset create allowed-domains hash:net
 
-# ─── Fetch GitHub meta IPs ──────────────────────────────────────────────────
+# ─── Resolve a domain against multiple DNS servers for CDN IP coverage ───────
+# CDNs (including Cloudflare used by Anthropic) use DNS-based load balancing
+# and may return different IPs per resolver. Query three resolvers to maximise
+# the set of whitelisted IPs.
+resolve_domain() {
+    local domain="$1"
+    { dig +short                 "${domain}" A 2>/dev/null
+      dig +short "@8.8.8.8"     "${domain}" A 2>/dev/null
+      dig +short "@1.1.1.1"     "${domain}" A 2>/dev/null
+    } | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | sort -u
+}
+
+# ─── Fetch GitHub meta IPs (CIDRs — requires hash:net) ──────────────────────
 echo "[firewall] fetching GitHub meta IPs..."
-GITHUB_IPS=$(curl -sf --max-time 5 https://api.github.com/meta 2>/dev/null \
-    | grep -oE '"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+"' \
+GITHUB_IPS=$(curl -sf --max-time 10 https://api.github.com/meta 2>/dev/null \
+    | grep -oE '"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(/[0-9]+)?"' \
     | tr -d '"' || true)
 for cidr in ${GITHUB_IPS}; do
     ipset add allowed-domains "${cidr}" 2>/dev/null || true
@@ -55,6 +67,7 @@ BASE_DOMAINS=(
     "claude.ai"
     "auth.anthropic.com"
     "statsig.anthropic.com"
+    "sentry.io"
     # npm
     "registry.npmjs.org"
     "registry.yarnpkg.com"
@@ -81,14 +94,16 @@ fi
 
 ALL_DOMAINS=("${BASE_DOMAINS[@]}" "${PROVIDER_DOMAIN_LIST[@]}" "${EXTRA_DOMAIN_LIST[@]}")
 
-# ─── Resolve domains and add to ipset ───────────────────────────────────────
-echo "[firewall] resolving ${#ALL_DOMAINS[@]} domains..."
+# Deduplicate domain list
+mapfile -t ALL_DOMAINS < <(printf '%s\n' "${ALL_DOMAINS[@]}" | sort -u)
+
+# ─── Resolve all domains and add IPs to ipset ───────────────────────────────
+echo "[firewall] resolving ${#ALL_DOMAINS[@]} domains (3 resolvers each)..."
 for domain in "${ALL_DOMAINS[@]}"; do
     [ -z "${domain}" ] && continue
-    IPS=$(dig +short "${domain}" A 2>/dev/null | grep -E '^[0-9]+\.' || true)
-    for ip in ${IPS}; do
+    while IFS= read -r ip; do
         ipset add allowed-domains "${ip}" 2>/dev/null || true
-    done
+    done < <(resolve_domain "${domain}")
 done
 
 # ─── Set default policies ────────────────────────────────────────────────────
@@ -96,7 +111,7 @@ iptables -P INPUT   DROP
 iptables -P OUTPUT  DROP
 iptables -P FORWARD DROP
 
-# Re-add base allow rules with DROP policy in effect
+# Allow traffic to whitelisted IPs
 iptables -A OUTPUT -m set --match-set allowed-domains dst -p tcp -j ACCEPT
 iptables -A OUTPUT -m set --match-set allowed-domains dst -p udp -j ACCEPT
 
@@ -108,14 +123,24 @@ iptables -A OUTPUT -j REJECT --reject-with icmp-port-unreachable
 
 # ─── Verify ──────────────────────────────────────────────────────────────────
 echo "[firewall] verifying rules..."
-# Allowed: api.github.com should resolve and be in ipset
-GITHUB_IP=$(dig +short api.github.com A 2>/dev/null | grep -E '^[0-9]+\.' | head -1 || true)
-if [ -n "${GITHUB_IP}" ]; then
-    if ipset test allowed-domains "${GITHUB_IP}" 2>/dev/null; then
-        echo "[firewall] ✓ api.github.com (${GITHUB_IP}) is allowed"
-    else
-        echo "[firewall] ⚠ api.github.com (${GITHUB_IP}) not in ipset (may cause issues)"
+
+check_domain() {
+    local label="$1" domain="$2"
+    local ip
+    ip=$(dig +short "${domain}" A 2>/dev/null | grep -E '^[0-9]+\.' | head -1 || true)
+    if [ -z "${ip}" ]; then
+        echo "[firewall] ⚠ ${label}: DNS resolution failed"
+        return
     fi
-fi
+    if ipset test allowed-domains "${ip}" 2>/dev/null; then
+        echo "[firewall] ✓ ${label} (${ip}) is allowed"
+    else
+        echo "[firewall] ⚠ ${label} (${ip}) not in ipset — adding now"
+        ipset add allowed-domains "${ip}" 2>/dev/null || true
+    fi
+}
+
+check_domain "api.anthropic.com" "api.anthropic.com"
+check_domain "api.github.com"    "api.github.com"
 
 echo "[firewall] initialized successfully"
