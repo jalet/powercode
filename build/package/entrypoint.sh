@@ -72,8 +72,9 @@ if [ "${POWERCODE_RTK_DISABLED:-0}" = "1" ]; then
         rm -f "${dir}/hooks/"*.sh 2>/dev/null || true
     done
     if [ -f "/home/node/.claude/settings.json" ]; then
-        jq 'del(.hooks)' /home/node/.claude/settings.json > /tmp/settings.json \
-            && mv /tmp/settings.json /home/node/.claude/settings.json || true
+        if jq 'del(.hooks)' /home/node/.claude/settings.json > /tmp/settings.json; then
+            mv /tmp/settings.json /home/node/.claude/settings.json
+        fi
     fi
 fi
 
