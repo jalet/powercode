@@ -137,12 +137,14 @@ if [ -n "${POWERCODE_PLUGIN_SETTINGS:-}" ]; then
     fi
 fi
 
-# ─── 10. GitHub token — rewrite SSH URLs to authenticated HTTPS ──────────────
-# Claude Code clones plugin marketplaces via git. Without openssh-client in the
-# image, SSH clones fail. When GITHUB_TOKEN is set, redirect all github.com SSH
-# and plain HTTPS URLs to token-authenticated HTTPS so no SSH binary is needed.
+# ─── 10. GitHub token — rewrite URLs to authenticated HTTPS ──────────────────
+# When GITHUB_TOKEN is set, rewrite plain HTTPS GitHub URLs to token-auth.
+# Also rewrite SSH URLs, but only when SSH_AUTH_SOCK is absent — if an SSH
+# agent is forwarded we want git to use SSH for workspace remotes.
 if [ -n "${GITHUB_TOKEN:-}" ]; then
-    git config --global url."https://x-access-token:${GITHUB_TOKEN}@github.com/".insteadOf "git@github.com:"
+    if [ -z "${SSH_AUTH_SOCK:-}" ]; then
+        git config --global url."https://x-access-token:${GITHUB_TOKEN}@github.com/".insteadOf "git@github.com:"
+    fi
     git config --global url."https://x-access-token:${GITHUB_TOKEN}@github.com/".insteadOf "https://github.com/"
 fi
 

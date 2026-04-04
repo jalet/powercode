@@ -137,6 +137,19 @@ func BuildRunArgs(
 		args = append(args, "-e", "POWERCODE_AUTO_UPDATE=1")
 	}
 
+	// SSH agent forwarding
+	if cfg.Git.SSHAgent {
+		if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
+			args = append(args, "-v", sock+":/tmp/ssh-agent.sock")
+			args = append(args, "-e", "SSH_AUTH_SOCK=/tmp/ssh-agent.sock")
+		}
+		home, _ := os.UserHomeDir()
+		gitconfigPath := filepath.Join(home, ".gitconfig")
+		if _, err := os.Stat(gitconfigPath); err == nil {
+			args = append(args, "-v", gitconfigPath+":"+prov.HomeDir+"/.gitconfig:ro")
+		}
+	}
+
 	// Workspace volume mounts
 	for _, m := range mounts {
 		args = append(args, "-v", fmt.Sprintf("%s:%s", m.HostPath, m.ContainerPath))
@@ -308,6 +321,7 @@ func PrintSummary(cfg *config.Config, prov provider.Provider, mounts []paths.Mou
 	_, _ = fmt.Fprintf(w, "  container\t%s\n", containerName)
 	_, _ = fmt.Fprintf(w, "  firewall\t%v\n", cfg.Firewall.Enabled == nil || *cfg.Firewall.Enabled)
 	_, _ = fmt.Fprintf(w, "  rtk\t%v\n", cfg.RTK.Enabled == nil || *cfg.RTK.Enabled)
+	_, _ = fmt.Fprintf(w, "  ssh agent\t%v\n", cfg.Git.SSHAgent)
 	if cfg.AWS.Enabled {
 		_, _ = fmt.Fprintf(w, "  aws\t%s (%s)\n", cfg.AWS.Backend, cfg.AWS.Region)
 		if cfg.AWS.SSOProfile != "" {

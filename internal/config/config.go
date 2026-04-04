@@ -27,6 +27,12 @@ type Config struct {
 	Logging      LoggingConfig  `toml:"logging"`
 	AWS          AWSConfig      `toml:"aws"`
 	Plugins      PluginsConfig  `toml:"plugins"`
+	Git          GitConfig      `toml:"git"`
+}
+
+// GitConfig controls git integration (SSH agent forwarding, identity).
+type GitConfig struct {
+	SSHAgent bool `toml:"ssh_agent"`
 }
 
 // PluginsConfig declares Claude MCP plugins to enable on container start.
@@ -206,6 +212,9 @@ func Merge(dst, src *Config) {
 	}
 	if src.Plugins.GitHubTokenEnv != "" {
 		dst.Plugins.GitHubTokenEnv = src.Plugins.GitHubTokenEnv
+	}
+	if src.Git.SSHAgent {
+		dst.Git.SSHAgent = true
 	}
 }
 

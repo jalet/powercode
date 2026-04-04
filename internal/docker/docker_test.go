@@ -489,6 +489,35 @@ func TestBuildRunArgs_GitHubTokenMissing(t *testing.T) {
 	}
 }
 
+func TestBuildRunArgs_SSHAgentForwarded(t *testing.T) {
+	t.Setenv("SSH_AUTH_SOCK", "/tmp/test-ssh-agent.sock")
+
+	cfg := baseConfig("proj")
+	cfg.Git.SSHAgent = true
+	args := buildArgs(t, cfg, "", nil)
+
+	if !hasArgContaining(args, "/tmp/ssh-agent.sock") {
+		t.Error("expected SSH agent socket bind mount")
+	}
+	if !hasArgContaining(args, "SSH_AUTH_SOCK=/tmp/ssh-agent.sock") {
+		t.Error("expected SSH_AUTH_SOCK env var pointing to container socket path")
+	}
+}
+
+func TestBuildRunArgs_SSHAgentDisabled(t *testing.T) {
+	t.Setenv("SSH_AUTH_SOCK", "/tmp/test-ssh-agent.sock")
+
+	cfg := baseConfig("proj")
+	cfg.Git.SSHAgent = false
+	args := buildArgs(t, cfg, "", nil)
+
+	for _, a := range args {
+		if strings.Contains(a, "SSH_AUTH_SOCK") {
+			t.Errorf("unexpected SSH_AUTH_SOCK when ssh_agent=false: %q", a)
+		}
+	}
+}
+
 func TestBuildRunArgs_AWSSessionTokenOptional(t *testing.T) {
 	t.Setenv("AWS_ACCESS_KEY_ID", "key")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
