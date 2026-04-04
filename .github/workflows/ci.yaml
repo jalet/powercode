@@ -133,10 +133,9 @@ jobs:
         run: |
           docker run --rm --entrypoint sh powercode:latest -c "
             which claude && echo '✓ claude' &&
-            which rtk   && echo '✓ rtk'    &&
-            test -x /usr/local/bin/entrypoint.sh  && echo '✓ entrypoint.sh'   &&
+            test -x /usr/local/bin/entrypoint.sh   && echo '✓ entrypoint.sh'    &&
             test -x /usr/local/bin/init-firewall.sh && echo '✓ init-firewall.sh' &&
-            test -d /home/node/.local-seed && echo '✓ .local-seed' &&
+            test -d /opt/local-seed                && echo '✓ local-seed'       &&
             test \"\$POWERCODE_PROVIDER\" = 'claude' && echo '✓ POWERCODE_PROVIDER' &&
             test \"\$POWERCODE_COMMAND\"  = 'claude' && echo '✓ POWERCODE_COMMAND'
           "
