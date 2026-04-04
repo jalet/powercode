@@ -8,6 +8,7 @@ func init() {
 		Install:   "npm install -g @anthropic-ai/claude-code@latest",
 		Command:   "claude",
 		ConfigDir: "/home/node/.claude",
+		HomeDir:   "/home/node",
 		APIKeyEnv: "ANTHROPIC_API_KEY",
 		Domains: []string{
 			"api.anthropic.com",

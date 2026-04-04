@@ -20,7 +20,8 @@ type Config struct {
 	Folders    []string       `toml:"folders"`
 	Image      string         `toml:"image"`
 	APIKeyEnv  string         `toml:"api_key_env"`
-	AutoUpdate bool           `toml:"auto_update"`
+	AutoUpdate   bool           `toml:"auto_update"`
+	ProviderArgs []string       `toml:"provider_args"`
 	Firewall   FirewallConfig `toml:"firewall"`
 	RTK        RTKConfig      `toml:"rtk"`
 	Logging    LoggingConfig  `toml:"logging"`
@@ -125,6 +126,9 @@ func Merge(dst, src *Config) {
 	}
 	if src.AutoUpdate {
 		dst.AutoUpdate = true
+	}
+	if len(src.ProviderArgs) > 0 {
+		dst.ProviderArgs = src.ProviderArgs
 	}
 	if src.Firewall.Enabled != nil {
 		dst.Firewall.Enabled = src.Firewall.Enabled

@@ -23,6 +23,12 @@ provider = "claude"
 folders = ["."]
 # api_key_env = "ANTHROPIC_API_KEY"
 auto_update = false
+# Extra arguments passed directly to the provider command.
+# Examples:
+#   Claude: ["--dangerously-skip-permissions", "--mcp-server", "github"]
+#   Codex:  ["--model", "o3"]
+#   Aider:  ["--model", "sonnet", "--auto-commits"]
+# provider_args = []
 
 [firewall]
 enabled = true

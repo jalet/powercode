@@ -9,6 +9,7 @@ func init() {
 		Install:   "npm install -g @openai/codex@latest",
 		Command:   "codex",
 		ConfigDir: "/home/node/.codex",
+		HomeDir:   "/home/node",
 		APIKeyEnv: "OPENAI_API_KEY",
 		Domains:   []string{"api.openai.com"},
 		RTKAgent:  "--codex",

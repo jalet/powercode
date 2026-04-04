@@ -27,7 +27,7 @@ func baseConfig(name string) *config.Config {
 func buildArgs(t *testing.T, cfg *config.Config, apiKey string, mounts []paths.Mount) []string {
 	t.Helper()
 	prov := claudeProvider()
-	args, cleanup, err := BuildRunArgs(cfg, prov, apiKey, mounts, "/data", "/hist", "/npm")
+	args, cleanup, err := BuildRunArgs(cfg, prov, apiKey, mounts, "/data", "/hist", "/npm", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestBuildRunArgs_NoApiKey(t *testing.T) {
 func TestBuildRunArgs_WithApiKey(t *testing.T) {
 	prov := claudeProvider()
 	cfg := baseConfig("proj")
-	args, cleanup, err := BuildRunArgs(cfg, prov, "mykey", nil, "/data", "/hist", "/npm")
+	args, cleanup, err := BuildRunArgs(cfg, prov, "mykey", nil, "/data", "/hist", "/npm", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +135,70 @@ func TestBuildRunArgs_AutoUpdate(t *testing.T) {
 	args := buildArgs(t, cfg, "", nil)
 	if !hasArgContaining(args, "POWERCODE_AUTO_UPDATE=1") {
 		t.Error("expected POWERCODE_AUTO_UPDATE=1 when auto_update=true")
+	}
+}
+
+func TestBuildRunArgs_HomeDir(t *testing.T) {
+	prov := claudeProvider()
+	cfg := baseConfig("proj")
+	args, cleanup, err := BuildRunArgs(cfg, prov, "", nil, "/data", "/hist", "/npm", "/home-data")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+
+	homeIdx, configIdx := -1, -1
+	for i, a := range args {
+		if a == "/home-data:/home/node" {
+			homeIdx = i
+		}
+		if a == "/data:/home/node/.claude" {
+			configIdx = i
+		}
+	}
+	if homeIdx < 0 {
+		t.Error("missing home volume mount")
+	}
+	if configIdx < 0 {
+		t.Error("missing config volume mount")
+	}
+	if homeIdx > configIdx {
+		t.Error("home mount must appear before ConfigDir mount")
+	}
+}
+
+func TestBuildRunArgs_ProviderArgs(t *testing.T) {
+	cfg := baseConfig("proj")
+	cfg.ProviderArgs = []string{"--dangerously-skip-permissions", "--mcp-server", "github"}
+	args := buildArgs(t, cfg, "", nil)
+	n := len(args)
+	// Expect: ..., "powercode:latest", "claude", "--dangerously-skip-permissions", "--mcp-server", "github"
+	if n < 5 {
+		t.Fatalf("args too short: %v", args)
+	}
+	if args[n-5] != "powercode:latest" {
+		t.Errorf("expected image at n-5, got %q", args[n-5])
+	}
+	if args[n-4] != "claude" {
+		t.Errorf("expected provider command at n-4, got %q", args[n-4])
+	}
+	if args[n-3] != "--dangerously-skip-permissions" {
+		t.Errorf("expected --dangerously-skip-permissions at n-3, got %q", args[n-3])
+	}
+	if args[n-2] != "--mcp-server" {
+		t.Errorf("expected --mcp-server at n-2, got %q", args[n-2])
+	}
+	if args[n-1] != "github" {
+		t.Errorf("expected github at n-1, got %q", args[n-1])
+	}
+}
+
+func TestBuildRunArgs_ProviderArgsEmpty(t *testing.T) {
+	cfg := baseConfig("proj")
+	args := buildArgs(t, cfg, "", nil)
+	last := args[len(args)-1]
+	if last != "powercode:latest" {
+		t.Errorf("expected last arg to be image name when no provider_args, got %q", last)
 	}
 }
 

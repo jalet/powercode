@@ -12,7 +12,8 @@ type Provider struct {
 	Package   string   // npm/pip package name (e.g. "@anthropic-ai/claude-code")
 	Install   string   // shell install command
 	Command   string   // binary name to exec
-	ConfigDir string   // container path for persistent config
+	ConfigDir string   // container path for persistent config (e.g. /home/node/.claude)
+	HomeDir   string   // container home directory to persist (parent of ConfigDir)
 	APIKeyEnv string   // default env var name for the API key
 	Domains   []string // firewall whitelist domains
 	RTKAgent  string   // rtk init flag ("" = default, "--codex", "none" = skip)

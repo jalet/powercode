@@ -138,6 +138,24 @@ func TestApplyDefaults_ExplicitImagePreserved(t *testing.T) {
 	}
 }
 
+func TestMerge_ProviderArgsReplace(t *testing.T) {
+	dst := &Config{ProviderArgs: []string{"--foo"}}
+	src := &Config{ProviderArgs: []string{"--bar"}}
+	Merge(dst, src)
+	if len(dst.ProviderArgs) != 1 || dst.ProviderArgs[0] != "--bar" {
+		t.Errorf("expected provider_args=[--bar], got %v", dst.ProviderArgs)
+	}
+}
+
+func TestMerge_ProviderArgsNilPreserves(t *testing.T) {
+	dst := &Config{ProviderArgs: []string{"--foo"}}
+	src := &Config{}
+	Merge(dst, src)
+	if len(dst.ProviderArgs) != 1 || dst.ProviderArgs[0] != "--foo" {
+		t.Errorf("expected provider_args=[--foo] to be preserved, got %v", dst.ProviderArgs)
+	}
+}
+
 func TestGenerateConfigFile_Creates(t *testing.T) {
 	defer inTempDir(t)()
 

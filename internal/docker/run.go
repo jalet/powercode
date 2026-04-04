@@ -23,7 +23,7 @@ func BuildRunArgs(
 	prov provider.Provider,
 	apiKey string,
 	mounts []paths.Mount,
-	dataDir, histDir, npmDir string,
+	dataDir, histDir, npmDir, homeDir string,
 ) ([]string, func(), error) {
 	args := []string{
 		"run", "--rm", "-it",
@@ -66,13 +66,22 @@ func BuildRunArgs(
 		args = append(args, "-v", fmt.Sprintf("%s:%s", m.HostPath, m.ContainerPath))
 	}
 
-	// Persistent volumes
+	// Persistent volumes — home first so ConfigDir mount overrides it for that subdirectory
+	if homeDir != "" && prov.HomeDir != "" {
+		args = append(args, "-v", fmt.Sprintf("%s:%s", homeDir, prov.HomeDir))
+	}
 	args = append(args, "-v", fmt.Sprintf("%s:%s", dataDir, prov.ConfigDir))
 	args = append(args, "-v", fmt.Sprintf("%s:/commandhistory", histDir))
 	args = append(args, "-v", fmt.Sprintf("%s:/usr/local/share/npm-global", npmDir))
 
 	// Image
 	args = append(args, cfg.Image)
+
+	// CMD override: pass provider command + extra args (entrypoint uses exec "$@")
+	if len(cfg.ProviderArgs) > 0 {
+		args = append(args, prov.Command)
+		args = append(args, cfg.ProviderArgs...)
+	}
 
 	return args, cleanup, nil
 }
@@ -97,6 +106,9 @@ func PrintSummary(cfg *config.Config, prov provider.Provider, mounts []paths.Mou
 	fmt.Fprintf(w, "  container\t%s\n", containerName)
 	fmt.Fprintf(w, "  firewall\t%v\n", cfg.Firewall.Enabled == nil || *cfg.Firewall.Enabled)
 	fmt.Fprintf(w, "  rtk\t%v\n", cfg.RTK.Enabled == nil || *cfg.RTK.Enabled)
+	if len(cfg.ProviderArgs) > 0 {
+		fmt.Fprintf(w, "  args\t%s\n", strings.Join(cfg.ProviderArgs, " "))
+	}
 	if apiKey != "" {
 		fmt.Fprintf(w, "  api key\tset (via secret file)\n")
 	} else {

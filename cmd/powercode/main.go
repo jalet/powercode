@@ -23,11 +23,12 @@ var containerFS embed.FS
 
 // run flags
 var (
-	flagName     string
-	flagFolders  []string
-	flagImage    string
-	flagProvider string
-	flagAPIKey   string
+	flagName        string
+	flagFolders     []string
+	flagImage       string
+	flagProvider    string
+	flagAPIKey      string
+	flagProviderArgs []string
 
 	flagFirewall    *bool
 	flagFirewallVal = &flags.BoolPtrValue{Val: &flagFirewall}
@@ -57,6 +58,7 @@ Configuration is loaded in this order (later overrides earlier):
 
 Run 'powercode init' in a project directory to create a local config file.`,
 		Version: version.Version,
+		Args:    cobra.ArbitraryArgs,
 		RunE:    runCmdFn,
 	}
 
@@ -83,13 +85,14 @@ func addRunFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&flagAPIKey, "api-key", "", "API key (overrides env var)")
 	cmd.Flags().Var(flagFirewallVal, "firewall", "Enable/disable network firewall (true/false)")
 	cmd.Flags().Var(flagRTKVal, "rtk", "Enable/disable RTK hooks (true/false)")
+	cmd.Flags().StringArrayVarP(&flagProviderArgs, "provider-arg", "a", nil, "Extra args for the provider command (repeatable)")
 }
 
-func runCmdFn(_ *cobra.Command, _ []string) error {
-	return runProject()
+func runCmdFn(_ *cobra.Command, args []string) error {
+	return runProject(args)
 }
 
-func runProject() error {
+func runProject(trailingArgs []string) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("loading config: %w", err)
@@ -113,6 +116,12 @@ func runProject() error {
 	}
 	if flagRTK != nil {
 		cfg.RTK.Enabled = flagRTK
+	}
+	if len(flagProviderArgs) > 0 {
+		cfg.ProviderArgs = append(cfg.ProviderArgs, flagProviderArgs...)
+	}
+	if len(trailingArgs) > 0 {
+		cfg.ProviderArgs = append(cfg.ProviderArgs, trailingArgs...)
 	}
 
 	config.ApplyDefaults(cfg)
@@ -155,8 +164,9 @@ func runProject() error {
 	dataDir := paths.PersistentDataDir(cfg.Name)
 	histDir := paths.HistoryDir(cfg.Name)
 	npmDir := paths.NpmGlobalDir(cfg.Name)
+	homeDir := paths.HomeDir(cfg.Name)
 
-	for _, dir := range []string{dataDir, histDir, npmDir} {
+	for _, dir := range []string{dataDir, histDir, npmDir, homeDir} {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			return fmt.Errorf("creating persistent dir %s: %w", dir, err)
 		}
@@ -165,7 +175,7 @@ func runProject() error {
 	containerName := fmt.Sprintf("%s-%s", docker.ContainerPrefix, cfg.Name)
 	docker.PrintSummary(cfg, prov, mounts, containerName, apiKey)
 
-	runArgs, cleanup, err := docker.BuildRunArgs(cfg, prov, apiKey, mounts, dataDir, histDir, npmDir)
+	runArgs, cleanup, err := docker.BuildRunArgs(cfg, prov, apiKey, mounts, dataDir, histDir, npmDir, homeDir)
 	if err != nil {
 		return err
 	}
@@ -187,8 +197,9 @@ func runCmd() *cobra.Command {
 
   # Quick launch with all flags
   powercode run -n myapp -f . -p claude`,
-		RunE: func(_ *cobra.Command, _ []string) error {
-			return runProject()
+		Args: cobra.ArbitraryArgs,
+		RunE: func(_ *cobra.Command, args []string) error {
+			return runProject(args)
 		},
 	}
 	addRunFlags(cmd)
