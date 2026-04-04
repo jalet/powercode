@@ -124,9 +124,7 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           for provider in claude codex gemini aider; do
-            IMAGE="ghcr.io/jalet/powercode:${provider}"
-            DIGEST=$(docker buildx imagetools inspect "${IMAGE}" --format '{{.Manifest.Digest}}')
-            cosign sign --yes "${IMAGE}@${DIGEST}"
+            cosign sign --yes "ghcr.io/jalet/powercode:${provider}"
           done
 
       - name: Smoke test claude image
