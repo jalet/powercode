@@ -174,6 +174,13 @@ func BuildRunArgs(
 				args = append(args, "-e", "GITHUB_TOKEN="+tok)
 			}
 		}
+		// npm registry — needed when enabled_plugins or custom servers use npx.
+		if needsNPM(cfg) {
+			extraDomains = append(extraDomains,
+				"registry.npmjs.org",
+				"cdn.jsdelivr.net",
+			)
+		}
 	}
 
 	// Image
@@ -210,6 +217,20 @@ func Run(args []string) error {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
+}
+
+// needsNPM reports whether the config requires npm registry access —
+// true when marketplace plugins are enabled or any custom MCP server uses npx.
+func needsNPM(cfg *config.Config) bool {
+	if len(cfg.Plugins.EnabledPlugins) > 0 {
+		return true
+	}
+	for _, s := range cfg.Plugins.Custom {
+		if s.Command == "npx" {
+			return true
+		}
+	}
+	return false
 }
 
 // mcpServersJSON serialises custom MCP server definitions to the JSON object
