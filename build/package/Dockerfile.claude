@@ -2,10 +2,9 @@ ARG DEBIAN_VERSION=bookworm
 
 # Stage 1: Build RTK from source
 FROM rust:1-bookworm AS rtk-builder
-ARG RTK_REPO=https://github.com/coder/rtk
+ARG RTK_REPO=https://github.com/rtk-ai/rtk
 RUN cargo install --git ${RTK_REPO} rtk 2>/dev/null || \
-    echo "RTK build skipped (repo not available)" && \
-    touch /usr/local/cargo/bin/rtk
+    (echo "RTK build skipped (repo not available)" && touch /usr/local/cargo/bin/rtk)
 
 # Stage 2: Claude native binary image
 FROM debian:${DEBIAN_VERSION}-slim
