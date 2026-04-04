@@ -9,6 +9,15 @@ if [ -n "${POWERCODE_SECRET_FILE:-}" ] && [ -f "${POWERCODE_SECRET_FILE}" ]; the
 fi
 
 # ─── 2. Seed persistent volume ───────────────────────────────────────────────
+# Claude native: seed ~/.local if binary missing
+if [ -d "${HOME}/.local-seed" ]; then
+    PROVIDER_BIN="${HOME}/.local/bin/${POWERCODE_COMMAND:-claude}"
+    if [ ! -f "${PROVIDER_BIN}" ]; then
+        echo "[powercode] seeding ~/.local from image..."
+        cp -a --no-preserve=timestamps "${HOME}/.local-seed/." "${HOME}/.local/"
+    fi
+fi
+
 # Node providers: seed npm-global if empty
 if [ -d "/usr/local/share/npm-global-seed" ]; then
     PROVIDER_BIN="/usr/local/share/npm-global/bin/${POWERCODE_COMMAND:-claude}"
@@ -30,7 +39,9 @@ fi
 # ─── 3. Auto-update ──────────────────────────────────────────────────────────
 if [ "${POWERCODE_AUTO_UPDATE:-0}" = "1" ]; then
     echo "[powercode] auto-updating provider..."
-    if [ -d "/usr/local/share/npm-global-seed" ]; then
+    if [ -d "${HOME}/.local-seed" ] && command -v "${POWERCODE_COMMAND:-claude}" >/dev/null 2>&1; then
+        "${POWERCODE_COMMAND:-claude}" update 2>&1 || true
+    elif [ -d "/usr/local/share/npm-global-seed" ]; then
         npm update -g "${POWERCODE_COMMAND:-claude}" 2>&1 || true
     elif [ -d "/home/coder/.local-seed" ]; then
         pip install --upgrade --user "${POWERCODE_COMMAND:-aider}" 2>&1 || true

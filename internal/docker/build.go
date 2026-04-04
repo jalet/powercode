@@ -45,7 +45,10 @@ func Build(noCache bool, image string, prov provider.Provider, fsys embed.FS) er
 	}
 
 	dockerfile := filepath.Join(tmp, "Dockerfile.node")
-	if prov.Runtime == "python" {
+	switch prov.Runtime {
+	case "claude":
+		dockerfile = filepath.Join(tmp, "Dockerfile.claude")
+	case "python":
 		dockerfile = filepath.Join(tmp, "Dockerfile.python")
 	}
 
@@ -54,10 +57,14 @@ func Build(noCache bool, image string, prov provider.Provider, fsys embed.FS) er
 	args := []string{
 		"build", "-f", dockerfile, "--load", "-t", image,
 		"--build-arg", "PROVIDER_NAME=" + prov.Name,
-		"--build-arg", "PROVIDER_PACKAGE=" + prov.Package,
-		"--build-arg", "PROVIDER_VERSION=latest",
 		"--build-arg", "PROVIDER_COMMAND=" + prov.Command,
 		"--build-arg", "RTK_AGENT=" + prov.RTKAgent,
+	}
+	if prov.Package != "" {
+		args = append(args,
+			"--build-arg", "PROVIDER_PACKAGE="+prov.Package,
+			"--build-arg", "PROVIDER_VERSION=latest",
+		)
 	}
 	if noCache {
 		args = append(args, "--no-cache")

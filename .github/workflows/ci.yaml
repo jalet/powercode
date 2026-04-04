@@ -136,7 +136,7 @@ jobs:
             which rtk   && echo '✓ rtk'    &&
             test -x /usr/local/bin/entrypoint.sh  && echo '✓ entrypoint.sh'   &&
             test -x /usr/local/bin/init-firewall.sh && echo '✓ init-firewall.sh' &&
-            test -d /usr/local/share/npm-global-seed && echo '✓ npm-global-seed' &&
+            test -d /home/node/.local-seed && echo '✓ .local-seed' &&
             test \"\$POWERCODE_PROVIDER\" = 'claude' && echo '✓ POWERCODE_PROVIDER' &&
             test \"\$POWERCODE_COMMAND\"  = 'claude' && echo '✓ POWERCODE_COMMAND'
           "

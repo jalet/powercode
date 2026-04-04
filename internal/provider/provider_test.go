@@ -30,7 +30,7 @@ func TestAllProviders_HaveRequiredFields(t *testing.T) {
 		if p.Name == "" {
 			t.Errorf("%s: empty Name", name)
 		}
-		if p.Runtime != "node" && p.Runtime != "python" {
+		if p.Runtime != "node" && p.Runtime != "python" && p.Runtime != "claude" {
 			t.Errorf("%s: invalid Runtime %q", name, p.Runtime)
 		}
 		if p.Command == "" {

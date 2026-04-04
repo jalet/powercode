@@ -3,9 +3,9 @@ package provider
 func init() {
 	Register(Provider{
 		Name:      "claude",
-		Runtime:   "node",
-		Package:   "@anthropic-ai/claude-code",
-		Install:   "npm install -g @anthropic-ai/claude-code@latest",
+		Runtime:   "claude",
+		Package:   "",
+		Install:   "curl -fsSL https://claude.ai/install.sh | bash",
 		Command:   "claude",
 		ConfigDir: "/home/node/.claude",
 		HomeDir:   "/home/node",

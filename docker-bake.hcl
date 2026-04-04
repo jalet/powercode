@@ -18,10 +18,6 @@ variable "RTK_REPO" {
   default = "https://github.com/coder/rtk"
 }
 
-variable "CLAUDE_VERSION" {
-  default = "latest"
-}
-
 variable "CODEX_VERSION" {
   default = "latest"
 }
@@ -55,6 +51,14 @@ target "_base" {
   cache-to   = ["type=gha,mode=max"]
 }
 
+target "_claude" {
+  inherits   = ["_base"]
+  dockerfile = "Dockerfile.claude"
+  args = {
+    RTK_REPO = RTK_REPO
+  }
+}
+
 target "_node" {
   inherits   = ["_base"]
   dockerfile = "Dockerfile.node"
@@ -76,12 +80,10 @@ target "_python" {
 # ─── Provider targets ─────────────────────────────────────────────────────────
 
 target "claude" {
-  inherits = ["_node"]
+  inherits = ["_claude"]
   context  = "build/package"
   args = {
     PROVIDER_NAME    = "claude"
-    PROVIDER_PACKAGE = "@anthropic-ai/claude-code"
-    PROVIDER_VERSION = CLAUDE_VERSION
     PROVIDER_COMMAND = "claude"
     RTK_AGENT        = ""
   }
