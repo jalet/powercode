@@ -74,6 +74,7 @@ Run 'powercode init' in a project directory to create a local config file.`,
 		stopCmd(),
 		shellCmd(),
 		statsCmd(),
+		completionCmd(),
 	)
 
 	return root
@@ -408,5 +409,37 @@ func statsCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&flagWeekly, "weekly", false, "Show weekly breakdown")
 	cmd.Flags().BoolVar(&flagMonthly, "monthly", false, "Show monthly breakdown")
 	cmd.Flags().IntVar(&flagSince, "since", 7, "Show last N days (used with --daily or default view)")
+	return cmd
+}
+
+func completionCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:       "completion [bash|zsh|fish]",
+		Short:     "Generate shell completion scripts",
+		Long: `Generate shell completion scripts for powercode.
+
+Bash:
+  source <(powercode completion bash)
+
+Zsh:
+  echo 'source <(powercode completion zsh)' >> ~/.zshrc
+
+Fish:
+  powercode completion fish | source`,
+		ValidArgs: []string{"bash", "zsh", "fish"},
+		Args:      cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			switch args[0] {
+			case "bash":
+				return cmd.Root().GenBashCompletion(os.Stdout)
+			case "zsh":
+				return cmd.Root().GenZshCompletion(os.Stdout)
+			case "fish":
+				return cmd.Root().GenFishCompletion(os.Stdout, true)
+			default:
+				return fmt.Errorf("unsupported shell: %s", args[0])
+			}
+		},
+	}
 	return cmd
 }

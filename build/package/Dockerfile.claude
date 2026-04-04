@@ -52,8 +52,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get update && apt-get install -y gh \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
-# Copy RTK binary
-COPY --from=rtk-builder /usr/local/cargo/bin/rtk /usr/local/bin/rtk
+# Copy RTK binary only if it was actually built (non-zero size).
+# The builder stage creates a 0-byte placeholder when cargo install fails;
+# skip the copy in that case so the binary is simply absent.
+RUN --mount=from=rtk-builder,source=/usr/local/cargo/bin,target=/rtk-src \
+    if [ -s /rtk-src/rtk ]; then \
+        install -m755 /rtk-src/rtk /usr/local/bin/rtk; \
+    fi
 
 # Create node user (uid 1000) for volume mount compatibility with other providers
 RUN groupadd -g 1000 node && useradd -u 1000 -g node -m -s /bin/bash node
@@ -85,10 +90,11 @@ RUN if [ "${RTK_AGENT}" != "none" ] && command -v rtk >/dev/null 2>&1; then \
         rtk init -g --auto-patch ${RTK_AGENT} 2>/dev/null || true; \
     fi
 
-# Create seed copy of ~/.local so persistent home volume can be pre-populated
+# Create seed copy of ~/.local outside $HOME so the persistent home volume
+# mount cannot shadow it (volumes mounted at /home/node replace all of $HOME).
 USER root
-RUN cp -a /home/node/.local /home/node/.local-seed \
-    && chown -R node:node /home/node/.local-seed
+RUN cp -a /home/node/.local /opt/local-seed \
+    && chown -R node:node /opt/local-seed
 COPY init-firewall.sh /usr/local/bin/init-firewall.sh
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/init-firewall.sh /usr/local/bin/entrypoint.sh

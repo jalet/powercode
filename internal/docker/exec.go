@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 )
 
 // ListContainers returns a formatted list of running powercode containers.
@@ -50,11 +51,18 @@ func ShellInto(projectName string) error {
 }
 
 // RTKGain runs `rtk gain --all --format json` inside the project's container
-// and returns the raw JSON output. Returns an error if the container is not running.
+// and returns the raw JSON output. Returns an error if the container is not running
+// or if RTK was not built into the image.
 func RTKGain(projectName string) ([]byte, error) {
 	name := fmt.Sprintf("%s-%s", ContainerPrefix, projectName)
 	if !containerRunning(name) {
 		return nil, fmt.Errorf("container %q is not running — start it with: powercode run", name)
+	}
+	// Guard: rtk may be a 0-byte placeholder if the build-time cargo compile failed.
+	sizeOut, _ := exec.Command("docker", "exec", name,
+		"sh", "-c", "wc -c < /usr/local/bin/rtk 2>/dev/null || echo 0").Output()
+	if strings.TrimSpace(string(sizeOut)) == "0" {
+		return nil, fmt.Errorf("RTK is not available in this image — rebuild with: powercode build --no-cache")
 	}
 	cmd := exec.Command("docker", "exec", name,
 		"rtk", "gain", "--all", "--format", "json")

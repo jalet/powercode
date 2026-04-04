@@ -9,37 +9,46 @@ if [ -n "${POWERCODE_SECRET_FILE:-}" ] && [ -f "${POWERCODE_SECRET_FILE}" ]; the
 fi
 
 # ─── 2. Seed persistent volume ───────────────────────────────────────────────
-# Claude native: seed ~/.local if binary missing
-if [ -d "${HOME}/.local-seed" ]; then
-    PROVIDER_BIN="${HOME}/.local/bin/${POWERCODE_COMMAND:-claude}"
-    if [ ! -f "${PROVIDER_BIN}" ]; then
+# Claude native: seed ~/.local if binary missing or broken.
+# /opt/local-seed is outside $HOME so the homeDir volume mount cannot shadow it.
+if [ -d "/opt/local-seed" ]; then
+    if ! command -v "${POWERCODE_COMMAND:-claude}" >/dev/null 2>&1; then
         echo "[powercode] seeding ~/.local from image..."
-        cp -a --no-preserve=timestamps "${HOME}/.local-seed/." "${HOME}/.local/"
+        cp -a --no-preserve=timestamps /opt/local-seed/. "${HOME}/.local/"
     fi
 fi
 
-# Node providers: seed npm-global if empty
+# Node providers: seed npm-global if binary missing or broken
 if [ -d "/usr/local/share/npm-global-seed" ]; then
-    PROVIDER_BIN="/usr/local/share/npm-global/bin/${POWERCODE_COMMAND:-claude}"
-    if [ ! -f "${PROVIDER_BIN}" ]; then
+    if ! command -v "${POWERCODE_COMMAND:-claude}" >/dev/null 2>&1; then
         echo "[powercode] seeding npm-global from image..."
         cp -a --no-preserve=timestamps /usr/local/share/npm-global-seed/. /usr/local/share/npm-global/
     fi
 fi
 
-# Python providers: seed .local if empty
+# Python providers: seed .local if binary missing or broken
 if [ -d "/home/coder/.local-seed" ]; then
-    PROVIDER_BIN="/home/coder/.local/bin/${POWERCODE_COMMAND:-aider}"
-    if [ ! -f "${PROVIDER_BIN}" ]; then
+    if ! command -v "${POWERCODE_COMMAND:-aider}" >/dev/null 2>&1; then
         echo "[powercode] seeding .local from image..."
         cp -a --no-preserve=timestamps /home/coder/.local-seed/. /home/coder/.local/
     fi
 fi
 
-# ─── 3. Auto-update ──────────────────────────────────────────────────────────
+# ─── 3. Restore Claude config if missing ─────────────────────────────────────
+# .claude.json lives in $HOME (homeDir volume), but .claude/ backups live on
+# the separate dataDir volume. Restore the latest backup if config is gone.
+if [ ! -f "${HOME}/.claude.json" ]; then
+    LATEST_BACKUP=$(find "${HOME}/.claude/backups" -maxdepth 1 -name '.claude.json.backup.*' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
+    if [ -n "${LATEST_BACKUP}" ]; then
+        echo "[powercode] restoring Claude config from backup..."
+        cp "${LATEST_BACKUP}" "${HOME}/.claude.json"
+    fi
+fi
+
+# ─── 4. Auto-update ──────────────────────────────────────────────────────────
 if [ "${POWERCODE_AUTO_UPDATE:-0}" = "1" ]; then
     echo "[powercode] auto-updating provider..."
-    if [ -d "${HOME}/.local-seed" ] && command -v "${POWERCODE_COMMAND:-claude}" >/dev/null 2>&1; then
+    if [ -d "/opt/local-seed" ] && command -v "${POWERCODE_COMMAND:-claude}" >/dev/null 2>&1; then
         "${POWERCODE_COMMAND:-claude}" update 2>&1 || true
     elif [ -d "/usr/local/share/npm-global-seed" ]; then
         npm update -g "${POWERCODE_COMMAND:-claude}" 2>&1 || true
@@ -48,7 +57,7 @@ if [ "${POWERCODE_AUTO_UPDATE:-0}" = "1" ]; then
     fi
 fi
 
-# ─── 4. Firewall ─────────────────────────────────────────────────────────────
+# ─── 5. Firewall ─────────────────────────────────────────────────────────────
 if [ "${POWERCODE_FIREWALL_DISABLED:-0}" = "1" ]; then
     echo "[powercode] firewall disabled"
 else
@@ -56,7 +65,7 @@ else
     sudo /usr/local/bin/init-firewall.sh || echo "[powercode] warning: firewall init failed"
 fi
 
-# ─── 5. RTK ──────────────────────────────────────────────────────────────────
+# ─── 6. RTK ──────────────────────────────────────────────────────────────────
 if [ "${POWERCODE_RTK_DISABLED:-0}" = "1" ]; then
     echo "[powercode] RTK disabled — removing hooks"
     find /home -name ".claude" -type d 2>/dev/null | while read -r dir; do
@@ -68,5 +77,5 @@ if [ "${POWERCODE_RTK_DISABLED:-0}" = "1" ]; then
     fi
 fi
 
-# ─── 6. Execute ──────────────────────────────────────────────────────────────
+# ─── 7. Execute ──────────────────────────────────────────────────────────────
 exec "$@"
