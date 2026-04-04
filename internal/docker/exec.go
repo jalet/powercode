@@ -49,14 +49,26 @@ func ShellInto(projectName string) error {
 	return cmd.Run()
 }
 
+// RTKGain runs `rtk gain --all --format json` inside the project's container
+// and returns the raw JSON output. Returns an error if the container is not running.
+func RTKGain(projectName string) ([]byte, error) {
+	name := fmt.Sprintf("%s-%s", ContainerPrefix, projectName)
+	if !containerRunning(name) {
+		return nil, fmt.Errorf("container %q is not running — start it with: powercode run", name)
+	}
+	cmd := exec.Command("docker", "exec", name,
+		"rtk", "gain", "--all", "--format", "json")
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("rtk gain: %w", err)
+	}
+	return out, nil
+}
+
 // containerRunning returns true if the named container is running.
 func containerRunning(name string) bool {
 	cmd := exec.Command("docker", "inspect", "--format", "{{.State.Running}}", name)
 	out, err := cmd.Output()
 	_ = err
 	return string(out) == "true\n"
-}
-
-func init() {
-	_ = containerRunning
 }

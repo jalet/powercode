@@ -15,6 +15,7 @@ import (
 	"github.com/jalet/powercode/internal/prompt"
 	"github.com/jalet/powercode/internal/provider"
 	"github.com/jalet/powercode/internal/secret"
+	"github.com/jalet/powercode/internal/stats"
 	"github.com/jalet/powercode/internal/version"
 )
 
@@ -72,6 +73,7 @@ Run 'powercode init' in a project directory to create a local config file.`,
 		psCmd(),
 		stopCmd(),
 		shellCmd(),
+		statsCmd(),
 	)
 
 	return root
@@ -345,4 +347,66 @@ func shellCmd() *cobra.Command {
 			return docker.ShellInto(args[0])
 		},
 	}
+}
+
+func statsCmd() *cobra.Command {
+	var flagDaily, flagWeekly, flagMonthly bool
+	var flagSince int
+
+	cmd := &cobra.Command{
+		Use:   "stats",
+		Short: "Show RTK token-saving statistics for the current project",
+		Long:  "Fetch RTK token-saving statistics from the running container and display them in the terminal.",
+		Example: `  powercode stats
+  powercode stats --daily
+  powercode stats --weekly
+  powercode stats --monthly
+  powercode stats --since 30`,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			cfg, err := config.Load()
+			if err != nil {
+				return err
+			}
+			config.ApplyDefaults(cfg)
+			if cfg.Name == "" {
+				return fmt.Errorf("project name required: set in powercode.toml or run from a project directory")
+			}
+
+			raw, err := docker.RTKGain(cfg.Name)
+			if err != nil {
+				return err
+			}
+
+			s, err := stats.Parse(raw)
+			if err != nil {
+				return err
+			}
+
+			showAll := !flagDaily && !flagWeekly && !flagMonthly
+
+			stats.PrintSummary(s)
+
+			if showAll || flagDaily {
+				since := flagSince
+				if showAll {
+					since = 7
+				}
+				stats.PrintDaily(s.Daily, since)
+			}
+			if flagWeekly {
+				stats.PrintWeekly(s.Weekly)
+			}
+			if flagMonthly {
+				stats.PrintMonthly(s.Monthly)
+			}
+			fmt.Println()
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&flagDaily, "daily", false, "Show full daily breakdown")
+	cmd.Flags().BoolVar(&flagWeekly, "weekly", false, "Show weekly breakdown")
+	cmd.Flags().BoolVar(&flagMonthly, "monthly", false, "Show monthly breakdown")
+	cmd.Flags().IntVar(&flagSince, "since", 7, "Show last N days (used with --daily or default view)")
+	return cmd
 }
