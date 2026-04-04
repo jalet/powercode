@@ -37,7 +37,7 @@ func Build(noCache bool, image string, prov provider.Provider, fsys embed.FS) er
 	if err != nil {
 		return fmt.Errorf("creating build temp dir: %w", err)
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { _ = os.RemoveAll(tmp) }()
 
 	// extractFS strips the leading "build_context/" prefix so files land at tmp root.
 	if err := extractFS(fsys, tmp); err != nil {

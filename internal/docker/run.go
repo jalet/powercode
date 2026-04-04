@@ -98,25 +98,25 @@ func Run(args []string) error {
 // PrintSummary prints a formatted launch summary to stdout.
 func PrintSummary(cfg *config.Config, prov provider.Provider, mounts []paths.Mount, containerName, apiKey string) {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "\n  powercode — launching container")
-	fmt.Fprintln(w, "  ─────────────────────────────────")
-	fmt.Fprintf(w, "  project\t%s\n", cfg.Name)
-	fmt.Fprintf(w, "  provider\t%s\n", prov.Name)
-	fmt.Fprintf(w, "  image\t%s\n", cfg.Image)
-	fmt.Fprintf(w, "  container\t%s\n", containerName)
-	fmt.Fprintf(w, "  firewall\t%v\n", cfg.Firewall.Enabled == nil || *cfg.Firewall.Enabled)
-	fmt.Fprintf(w, "  rtk\t%v\n", cfg.RTK.Enabled == nil || *cfg.RTK.Enabled)
+	_, _ = fmt.Fprintln(w, "\n  powercode — launching container")
+	_, _ = fmt.Fprintln(w, "  ─────────────────────────────────")
+	_, _ = fmt.Fprintf(w, "  project\t%s\n", cfg.Name)
+	_, _ = fmt.Fprintf(w, "  provider\t%s\n", prov.Name)
+	_, _ = fmt.Fprintf(w, "  image\t%s\n", cfg.Image)
+	_, _ = fmt.Fprintf(w, "  container\t%s\n", containerName)
+	_, _ = fmt.Fprintf(w, "  firewall\t%v\n", cfg.Firewall.Enabled == nil || *cfg.Firewall.Enabled)
+	_, _ = fmt.Fprintf(w, "  rtk\t%v\n", cfg.RTK.Enabled == nil || *cfg.RTK.Enabled)
 	if len(cfg.ProviderArgs) > 0 {
-		fmt.Fprintf(w, "  args\t%s\n", strings.Join(cfg.ProviderArgs, " "))
+		_, _ = fmt.Fprintf(w, "  args\t%s\n", strings.Join(cfg.ProviderArgs, " "))
 	}
 	if apiKey != "" {
-		fmt.Fprintf(w, "  api key\tset (via secret file)\n")
+		_, _ = fmt.Fprintf(w, "  api key\tset (via secret file)\n")
 	} else {
-		fmt.Fprintf(w, "  api key\tnot set (interactive login)\n")
+		_, _ = fmt.Fprintf(w, "  api key\tnot set (interactive login)\n")
 	}
 	for _, m := range mounts {
-		fmt.Fprintf(w, "  mount\t%s → %s\n", m.HostPath, m.ContainerPath)
+		_, _ = fmt.Fprintf(w, "  mount\t%s → %s\n", m.HostPath, m.ContainerPath)
 	}
-	fmt.Fprintln(w)
+	_, _ = fmt.Fprintln(w)
 	_ = w.Flush()
 }
