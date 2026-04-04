@@ -152,14 +152,27 @@ func BuildRunArgs(
 
 	// Plugins
 	if prov.Command == "claude" {
-		// Marketplace plugins: pass as --mcp-server CLI flags.
-		// Custom servers: serialise to JSON and merge into settings.json via entrypoint.
+		// Custom MCP servers: serialise to JSON and merge into settings.json via entrypoint.
 		if len(cfg.Plugins.Custom) > 0 {
 			mcpJSON, err := mcpServersJSON(cfg.Plugins.Custom)
 			if err != nil {
 				return nil, func() {}, err
 			}
 			args = append(args, "-e", "POWERCODE_MCP_SERVERS="+mcpJSON)
+		}
+		// Plugin registries + enabled_plugins: serialise and merge into settings.json.
+		if len(cfg.Plugins.Registries) > 0 || len(cfg.Plugins.EnabledPlugins) > 0 {
+			psJSON, err := pluginSettingsJSON(cfg.Plugins.Registries, cfg.Plugins.EnabledPlugins)
+			if err != nil {
+				return nil, func() {}, err
+			}
+			args = append(args, "-e", "POWERCODE_PLUGIN_SETTINGS="+psJSON)
+		}
+		// GitHub token for private registry background updates.
+		if cfg.Plugins.GitHubTokenEnv != "" {
+			if tok := os.Getenv(cfg.Plugins.GitHubTokenEnv); tok != "" {
+				args = append(args, "-e", "GITHUB_TOKEN="+tok)
+			}
 		}
 	}
 
@@ -226,6 +239,43 @@ func mcpServersJSON(servers []config.MCPServer) (string, error) {
 	return string(b), nil
 }
 
+// pluginSettingsJSON builds the JSON object that the entrypoint merges into
+// ~/.claude/settings.json under extraKnownMarketplaces and enabledPlugins.
+func pluginSettingsJSON(registries []config.RegistryConfig, enabled []string) (string, error) {
+	type registrySource struct {
+		Source string `json:"source"`
+		Repo   string `json:"repo"`
+	}
+	type registryEntry struct {
+		Source registrySource `json:"source"`
+	}
+	out := struct {
+		ExtraKnownMarketplaces map[string]registryEntry `json:"extraKnownMarketplaces,omitempty"`
+		EnabledPlugins         map[string]bool          `json:"enabledPlugins,omitempty"`
+	}{}
+
+	if len(registries) > 0 {
+		out.ExtraKnownMarketplaces = make(map[string]registryEntry, len(registries))
+		for _, r := range registries {
+			out.ExtraKnownMarketplaces[r.Name] = registryEntry{
+				Source: registrySource{Source: r.Source, Repo: r.Repo},
+			}
+		}
+	}
+	if len(enabled) > 0 {
+		out.EnabledPlugins = make(map[string]bool, len(enabled))
+		for _, p := range enabled {
+			out.EnabledPlugins[p] = true
+		}
+	}
+
+	b, err := json.Marshal(out)
+	if err != nil {
+		return "", fmt.Errorf("encoding plugin settings: %w", err)
+	}
+	return string(b), nil
+}
+
 // PrintSummary prints a formatted launch summary to stdout.
 func PrintSummary(cfg *config.Config, prov provider.Provider, mounts []paths.Mount, containerName, apiKey string) {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
@@ -254,6 +304,16 @@ func PrintSummary(cfg *config.Config, prov provider.Provider, mounts []paths.Mou
 			names[i] = s.Name
 		}
 		_, _ = fmt.Fprintf(w, "  custom mcp\t%s\n", strings.Join(names, ", "))
+	}
+	if len(cfg.Plugins.Registries) > 0 {
+		names := make([]string, len(cfg.Plugins.Registries))
+		for i, r := range cfg.Plugins.Registries {
+			names[i] = r.Name
+		}
+		_, _ = fmt.Fprintf(w, "  registries\t%s\n", strings.Join(names, ", "))
+	}
+	if len(cfg.Plugins.EnabledPlugins) > 0 {
+		_, _ = fmt.Fprintf(w, "  enabled plugins\t%s\n", strings.Join(cfg.Plugins.EnabledPlugins, ", "))
 	}
 	if len(cfg.ProviderArgs) > 0 {
 		_, _ = fmt.Fprintf(w, "  args\t%s\n", strings.Join(cfg.ProviderArgs, " "))

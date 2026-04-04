@@ -436,6 +436,59 @@ func TestBuildRunArgs_NoPlugins_NoMCPEnv(t *testing.T) {
 	}
 }
 
+func TestBuildRunArgs_PluginRegistries(t *testing.T) {
+	cfg := baseConfig("proj")
+	cfg.Plugins.Registries = []config.RegistryConfig{
+		{Name: "pgt-shd-ai-marketplace", Source: "github", Repo: "playgroundtech/pgt-shd-ai-marketplace"},
+	}
+	cfg.Plugins.EnabledPlugins = []string{"engineer@pgt-shd-ai-marketplace"}
+	args := buildArgs(t, cfg, "", nil)
+
+	found := ""
+	for i, a := range args {
+		if a == "-e" && i+1 < len(args) && strings.HasPrefix(args[i+1], "POWERCODE_PLUGIN_SETTINGS=") {
+			found = args[i+1]
+			break
+		}
+	}
+	if found == "" {
+		t.Fatal("expected POWERCODE_PLUGIN_SETTINGS env var in args")
+	}
+	if !strings.Contains(found, "pgt-shd-ai-marketplace") {
+		t.Errorf("expected registry name in JSON, got %q", found)
+	}
+	if !strings.Contains(found, "playgroundtech/pgt-shd-ai-marketplace") {
+		t.Errorf("expected repo in JSON, got %q", found)
+	}
+	if !strings.Contains(found, "engineer@pgt-shd-ai-marketplace") {
+		t.Errorf("expected enabled plugin in JSON, got %q", found)
+	}
+}
+
+func TestBuildRunArgs_GitHubToken(t *testing.T) {
+	t.Setenv("MY_GH_TOKEN", "ghp_testtoken")
+
+	cfg := baseConfig("proj")
+	cfg.Plugins.GitHubTokenEnv = "MY_GH_TOKEN"
+	args := buildArgs(t, cfg, "", nil)
+
+	if !hasArgContaining(args, "GITHUB_TOKEN=ghp_testtoken") {
+		t.Error("expected GITHUB_TOKEN env var in args")
+	}
+}
+
+func TestBuildRunArgs_GitHubTokenMissing(t *testing.T) {
+	cfg := baseConfig("proj")
+	cfg.Plugins.GitHubTokenEnv = "MY_GH_TOKEN" // not set in env
+	args := buildArgs(t, cfg, "", nil)
+
+	for _, a := range args {
+		if strings.Contains(a, "GITHUB_TOKEN") {
+			t.Errorf("unexpected GITHUB_TOKEN when env var unset: %q", a)
+		}
+	}
+}
+
 func TestBuildRunArgs_AWSSessionTokenOptional(t *testing.T) {
 	t.Setenv("AWS_ACCESS_KEY_ID", "key")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")

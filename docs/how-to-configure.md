@@ -76,9 +76,21 @@ enabled = true
 # sso_profile = "my-profile"
 
 [plugins]
-# Marketplace plugins (claude only) — enabled by name on every run.
+# Public marketplace plugins (claude only) — enabled by name on every run.
 # marketplace = ["github", "brave-search"]
-#
+
+# Private Claude Code plugin marketplace — registered in extraKnownMarketplaces.
+# [[plugins.registries]]
+# name   = "my-marketplace"
+# source = "github"
+# repo   = "org/repo"
+
+# Plugins to auto-enable from registered marketplaces.
+# enabled_plugins = ["engineer@my-marketplace"]
+
+# GitHub token for private registry background updates (env var name, not value).
+# github_token_env = "GITHUB_TOKEN"
+
 # Custom / private MCP servers — merged into ~/.claude/settings.json at startup.
 # [[plugins.custom]]
 # name    = "internal-tool"

@@ -309,6 +309,55 @@ args    = ["-y", "@company/server"]
 	}
 }
 
+func TestMerge_Plugins_Registries(t *testing.T) {
+	dst := &Config{}
+	src := &Config{Plugins: PluginsConfig{
+		Registries:     []RegistryConfig{{Name: "mkt", Source: "github", Repo: "org/repo"}},
+		EnabledPlugins: []string{"engineer@mkt"},
+		GitHubTokenEnv: "GITHUB_TOKEN",
+	}}
+	Merge(dst, src)
+	if len(dst.Plugins.Registries) != 1 || dst.Plugins.Registries[0].Name != "mkt" {
+		t.Errorf("expected registries=[mkt], got %v", dst.Plugins.Registries)
+	}
+	if len(dst.Plugins.EnabledPlugins) != 1 || dst.Plugins.EnabledPlugins[0] != "engineer@mkt" {
+		t.Errorf("expected enabled_plugins=[engineer@mkt], got %v", dst.Plugins.EnabledPlugins)
+	}
+	if dst.Plugins.GitHubTokenEnv != "GITHUB_TOKEN" {
+		t.Errorf("expected github_token_env=GITHUB_TOKEN, got %q", dst.Plugins.GitHubTokenEnv)
+	}
+}
+
+func TestLoad_WithRegistriesSection(t *testing.T) {
+	defer inTempDir(t)()
+
+	toml := `
+[[plugins.registries]]
+name   = "pgt-shd-ai-marketplace"
+source = "github"
+repo   = "playgroundtech/pgt-shd-ai-marketplace"
+
+[plugins]
+enabled_plugins  = ["engineer@pgt-shd-ai-marketplace"]
+github_token_env = "GITHUB_TOKEN"
+`
+	_ = os.WriteFile(LocalConfigFile, []byte(toml), 0644)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Plugins.Registries) != 1 || cfg.Plugins.Registries[0].Repo != "playgroundtech/pgt-shd-ai-marketplace" {
+		t.Errorf("unexpected registries: %v", cfg.Plugins.Registries)
+	}
+	if len(cfg.Plugins.EnabledPlugins) != 1 {
+		t.Errorf("expected 1 enabled plugin, got %v", cfg.Plugins.EnabledPlugins)
+	}
+	if cfg.Plugins.GitHubTokenEnv != "GITHUB_TOKEN" {
+		t.Errorf("expected github_token_env=GITHUB_TOKEN, got %q", cfg.Plugins.GitHubTokenEnv)
+	}
+}
+
 func TestLoad_WithoutAWSSection(t *testing.T) {
 	defer inTempDir(t)()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

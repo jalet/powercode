@@ -120,5 +120,19 @@ if [ -n "${POWERCODE_MCP_SERVERS:-}" ]; then
     fi
 fi
 
-# ─── 9. Execute ──────────────────────────────────────────────────────────────
+# ─── 9. Plugin registries and enabled plugins ────────────────────────────────
+if [ -n "${POWERCODE_PLUGIN_SETTINGS:-}" ]; then
+    settings="${HOME}/.claude/settings.json"
+    [ -f "$settings" ] || echo '{}' > "$settings"
+    if jq --argjson s "$POWERCODE_PLUGIN_SETTINGS" '
+            .extraKnownMarketplaces = (.extraKnownMarketplaces // {}) * ($s.extraKnownMarketplaces // {}) |
+            .enabledPlugins = (.enabledPlugins // {}) * ($s.enabledPlugins // {})
+        ' "$settings" > /tmp/settings.json; then
+        mv /tmp/settings.json "$settings"
+    else
+        echo "[powercode] warning: failed to merge plugin settings into settings.json"
+    fi
+fi
+
+# ─── 10. Execute ─────────────────────────────────────────────────────────────
 exec "$@"

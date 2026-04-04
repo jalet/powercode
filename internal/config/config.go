@@ -31,8 +31,18 @@ type Config struct {
 
 // PluginsConfig declares Claude MCP plugins to enable on container start.
 type PluginsConfig struct {
-	Marketplace []string    `toml:"marketplace"`
-	Custom      []MCPServer `toml:"custom"`
+	Marketplace    []string         `toml:"marketplace"`
+	Custom         []MCPServer      `toml:"custom"`
+	Registries     []RegistryConfig `toml:"registries"`
+	EnabledPlugins []string         `toml:"enabled_plugins"`
+	GitHubTokenEnv string           `toml:"github_token_env"`
+}
+
+// RegistryConfig registers a private Claude Code plugin marketplace.
+type RegistryConfig struct {
+	Name   string `toml:"name"`
+	Source string `toml:"source"` // e.g. "github"
+	Repo   string `toml:"repo"`   // e.g. "org/repo"
 }
 
 // MCPServer defines a custom (non-marketplace) MCP server.
@@ -187,6 +197,15 @@ func Merge(dst, src *Config) {
 	}
 	if len(src.Plugins.Custom) > 0 {
 		dst.Plugins.Custom = src.Plugins.Custom
+	}
+	if len(src.Plugins.Registries) > 0 {
+		dst.Plugins.Registries = src.Plugins.Registries
+	}
+	if len(src.Plugins.EnabledPlugins) > 0 {
+		dst.Plugins.EnabledPlugins = src.Plugins.EnabledPlugins
+	}
+	if src.Plugins.GitHubTokenEnv != "" {
+		dst.Plugins.GitHubTokenEnv = src.Plugins.GitHubTokenEnv
 	}
 }
 
