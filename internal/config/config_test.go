@@ -189,3 +189,88 @@ func TestGenerateConfigFile_ExistsFails(t *testing.T) {
 		t.Error("expected error when file already exists")
 	}
 }
+
+func TestMerge_AWS_Enabled(t *testing.T) {
+	dst := &Config{AWS: AWSConfig{Enabled: false}}
+	src := &Config{AWS: AWSConfig{Enabled: true}}
+	Merge(dst, src)
+	if !dst.AWS.Enabled {
+		t.Error("expected aws.enabled=true after merge")
+	}
+}
+
+func TestMerge_AWS_Fields(t *testing.T) {
+	dst := &Config{AWS: AWSConfig{Region: "us-east-1", Backend: "old"}}
+	src := &Config{AWS: AWSConfig{Region: "eu-west-1", SSOProfile: "my-profile"}}
+	Merge(dst, src)
+	if dst.AWS.Region != "eu-west-1" {
+		t.Errorf("expected aws.region=eu-west-1, got %q", dst.AWS.Region)
+	}
+	if dst.AWS.Backend != "old" {
+		t.Errorf("expected aws.backend to remain old, got %q", dst.AWS.Backend)
+	}
+	if dst.AWS.SSOProfile != "my-profile" {
+		t.Errorf("expected aws.sso_profile=my-profile, got %q", dst.AWS.SSOProfile)
+	}
+}
+
+func TestMerge_AWSDisabled_Survives(t *testing.T) {
+	dst := &Config{AWS: AWSConfig{Enabled: true, Region: "us-east-1"}}
+	src := &Config{}
+	Merge(dst, src)
+	if !dst.AWS.Enabled {
+		t.Error("expected aws.enabled=true to survive merge")
+	}
+	if dst.AWS.Region != "us-east-1" {
+		t.Error("expected aws.region=us-east-1 to survive merge")
+	}
+}
+
+func TestLoad_WithAWSSection(t *testing.T) {
+	defer inTempDir(t)()
+
+	toml := `
+[aws]
+enabled = true
+backend = "bedrock"
+region = "eu-west-1"
+sso_profile = "test-profile"
+`
+	_ = os.WriteFile(LocalConfigFile, []byte(toml), 0644)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.AWS.Enabled {
+		t.Error("expected aws.enabled=true")
+	}
+	if cfg.AWS.Backend != "bedrock" {
+		t.Errorf("expected aws.backend=bedrock, got %q", cfg.AWS.Backend)
+	}
+	if cfg.AWS.Region != "eu-west-1" {
+		t.Errorf("expected aws.region=eu-west-1, got %q", cfg.AWS.Region)
+	}
+	if cfg.AWS.SSOProfile != "test-profile" {
+		t.Errorf("expected aws.sso_profile=test-profile, got %q", cfg.AWS.SSOProfile)
+	}
+}
+
+func TestLoad_WithoutAWSSection(t *testing.T) {
+	defer inTempDir(t)()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	toml := `
+name = "test-project"
+provider = "claude"
+`
+	_ = os.WriteFile(LocalConfigFile, []byte(toml), 0644)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AWS.Enabled {
+		t.Error("expected aws.enabled=false for missing section")
+	}
+}

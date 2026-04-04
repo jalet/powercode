@@ -209,3 +209,164 @@ func TestBuildRunArgs_ContainerName(t *testing.T) {
 		t.Errorf("expected container name %q in args", expected)
 	}
 }
+
+func TestBuildRunArgs_AWSDisabled(t *testing.T) {
+	cfg := baseConfig("proj")
+	cfg.AWS.Enabled = false
+	args := buildArgs(t, cfg, "", nil)
+
+	// Should have no AWS-related env vars
+	for _, a := range args {
+		if strings.Contains(a, "POWERCODE_AWS") {
+			t.Errorf("unexpected AWS arg when disabled: %q", a)
+		}
+	}
+}
+
+func TestBuildRunArgs_AWSStatic(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "test-access-key")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "test-secret-key")
+
+	cfg := baseConfig("proj")
+	cfg.AWS.Enabled = true
+	cfg.AWS.Backend = "bedrock"
+	cfg.AWS.Region = "eu-west-1"
+	cfg.AWS.AccessKeyEnv = "AWS_ACCESS_KEY_ID"
+	cfg.AWS.SecretKeyEnv = "AWS_SECRET_ACCESS_KEY"
+
+	args := buildArgs(t, cfg, "", nil)
+
+	// Check backend and region env vars
+	if !hasArgContaining(args, "POWERCODE_AWS_BACKEND=bedrock") {
+		t.Error("expected POWERCODE_AWS_BACKEND=bedrock")
+	}
+	if !hasArgContaining(args, "POWERCODE_AWS_REGION=eu-west-1") {
+		t.Error("expected POWERCODE_AWS_REGION=eu-west-1")
+	}
+
+	// Check secret mounts (should have aws_access_key_id and aws_secret_key)
+	hasAccessKeyMount := false
+	hasSecretKeyMount := false
+	for _, a := range args {
+		if strings.Contains(a, "/run/secrets/aws_access_key_id") {
+			hasAccessKeyMount = true
+		}
+		if strings.Contains(a, "/run/secrets/aws_secret_key") {
+			hasSecretKeyMount = true
+		}
+	}
+	if !hasAccessKeyMount {
+		t.Error("expected /run/secrets/aws_access_key_id mount")
+	}
+	if !hasSecretKeyMount {
+		t.Error("expected /run/secrets/aws_secret_key mount")
+	}
+
+	// Check AWS domains in POWERCODE_EXTRA_DOMAINS
+	if !hasArgContaining(args, "bedrock-runtime.eu-west-1.amazonaws.com") {
+		t.Error("expected bedrock-runtime domain in POWERCODE_EXTRA_DOMAINS")
+	}
+	if !hasArgContaining(args, "sts.eu-west-1.amazonaws.com") {
+		t.Error("expected sts domain in POWERCODE_EXTRA_DOMAINS")
+	}
+	if !hasArgContaining(args, "sts.amazonaws.com") {
+		t.Error("expected global sts domain in POWERCODE_EXTRA_DOMAINS")
+	}
+}
+
+func TestBuildRunArgs_AWSSSO(t *testing.T) {
+	cfg := baseConfig("proj")
+	cfg.AWS.Enabled = true
+	cfg.AWS.Backend = "bedrock"
+	cfg.AWS.Region = "us-east-1"
+	cfg.AWS.SSOProfile = "my-profile"
+
+	args := buildArgs(t, cfg, "", nil)
+
+	// Check AWS_PROFILE env var
+	if !hasArgContaining(args, "AWS_PROFILE=my-profile") {
+		t.Error("expected AWS_PROFILE=my-profile env var")
+	}
+
+	// Check no static credential mounts
+	for _, a := range args {
+		if strings.Contains(a, "/run/secrets/aws_access_key_id") {
+			t.Error("unexpected aws_access_key_id mount for SSO")
+		}
+		if strings.Contains(a, "/run/secrets/aws_secret_key") {
+			t.Error("unexpected aws_secret_key mount for SSO")
+		}
+	}
+
+	// Check AWS SSO domains
+	if !hasArgContaining(args, "portal.sso.us-east-1.amazonaws.com") {
+		t.Error("expected portal.sso domain in POWERCODE_EXTRA_DOMAINS")
+	}
+	if !hasArgContaining(args, "oidc.us-east-1.amazonaws.com") {
+		t.Error("expected oidc domain in POWERCODE_EXTRA_DOMAINS")
+	}
+	if !hasArgContaining(args, "signin.aws.amazon.com") {
+		t.Error("expected signin domain in POWERCODE_EXTRA_DOMAINS")
+	}
+}
+
+func TestBuildRunArgs_AWSFirewallDomains_Static(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "key")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
+
+	cfg := baseConfig("proj")
+	cfg.AWS.Enabled = true
+	cfg.AWS.Backend = "bedrock"
+	cfg.AWS.Region = "ap-south-1"
+	cfg.AWS.AccessKeyEnv = "AWS_ACCESS_KEY_ID"
+	cfg.AWS.SecretKeyEnv = "AWS_SECRET_ACCESS_KEY"
+
+	args := buildArgs(t, cfg, "", nil)
+
+	// Should have bedrock and sts domains
+	domainStr := ""
+	for i, a := range args {
+		if a == "-e" && i+1 < len(args) && strings.HasPrefix(args[i+1], "POWERCODE_EXTRA_DOMAINS=") {
+			domainStr = args[i+1]
+			break
+		}
+	}
+
+	if !strings.Contains(domainStr, "bedrock-runtime.ap-south-1.amazonaws.com") {
+		t.Error("expected region-specific bedrock-runtime domain")
+	}
+	if !strings.Contains(domainStr, "sts.ap-south-1.amazonaws.com") {
+		t.Error("expected region-specific sts domain")
+	}
+
+	// Should NOT have SSO domains
+	if strings.Contains(domainStr, "portal.sso") {
+		t.Error("unexpected portal.sso domain for static auth")
+	}
+	if strings.Contains(domainStr, "oidc") {
+		t.Error("unexpected oidc domain for static auth")
+	}
+}
+
+func TestBuildRunArgs_AWSSessionTokenOptional(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "key")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
+	// session token env var not set
+
+	cfg := baseConfig("proj")
+	cfg.AWS.Enabled = true
+	cfg.AWS.Backend = "bedrock"
+	cfg.AWS.Region = "eu-west-1"
+	cfg.AWS.AccessKeyEnv = "AWS_ACCESS_KEY_ID"
+	cfg.AWS.SecretKeyEnv = "AWS_SECRET_ACCESS_KEY"
+	cfg.AWS.SessionTokenEnv = "AWS_SESSION_TOKEN" // not set
+
+	args := buildArgs(t, cfg, "", nil)
+
+	// Should NOT have session token mount
+	for _, a := range args {
+		if strings.Contains(a, "/run/secrets/aws_session_token") {
+			t.Error("unexpected aws_session_token mount when env var is empty")
+		}
+	}
+}

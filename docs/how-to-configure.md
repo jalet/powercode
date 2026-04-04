@@ -66,6 +66,14 @@ extra_domains = ["pypi.org", "files.pythonhosted.org"]
 # Enable RTK coding hooks (pre/post-edit callbacks for the provider).
 # Default: true
 enabled = true
+
+[aws]
+# Run the agent against AWS Bedrock instead of the Anthropic API.
+# See: https://docs.powercode.sh/how-to-aws-bedrock for details.
+# enabled = true
+# backend = "bedrock"
+# region = "eu-west-1"
+# sso_profile = "my-profile"
 ```
 
 ## Common patterns

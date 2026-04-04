@@ -8,7 +8,29 @@ if [ -n "${POWERCODE_SECRET_FILE:-}" ] && [ -f "${POWERCODE_SECRET_FILE}" ]; the
     unset POWERCODE_SECRET_FILE
 fi
 
-# ─── 2. Seed persistent volume ───────────────────────────────────────────────
+# ─── 2. AWS Bedrock ──────────────────────────────────────────────────────────
+if [ -n "${POWERCODE_AWS_BACKEND:-}" ]; then
+    export CLAUDE_CODE_USE_BEDROCK=1
+    [ -n "${POWERCODE_AWS_REGION:-}" ] && export AWS_REGION="$POWERCODE_AWS_REGION"
+
+    # Static credentials from secret files
+    if [ -f /run/secrets/aws_access_key_id ]; then
+        export AWS_ACCESS_KEY_ID=$(cat /run/secrets/aws_access_key_id)
+    fi
+    if [ -f /run/secrets/aws_secret_key ]; then
+        export AWS_SECRET_ACCESS_KEY=$(cat /run/secrets/aws_secret_key)
+    fi
+    if [ -f /run/secrets/aws_session_token ]; then
+        export AWS_SESSION_TOKEN=$(cat /run/secrets/aws_session_token)
+    fi
+
+    # SSO: no action needed — AWS SDK reads from mounted
+    # ~/.aws/config and ~/.aws/sso/ via AWS_PROFILE env var
+
+    echo "☁  AWS Bedrock enabled (${AWS_REGION:-not set})"
+fi
+
+# ─── 3. Seed persistent volume ───────────────────────────────────────────────
 # Claude native: seed ~/.local if binary missing or broken.
 # /opt/local-seed is outside $HOME so the homeDir volume mount cannot shadow it.
 if [ -d "/opt/local-seed" ]; then
@@ -34,7 +56,7 @@ if [ -d "/home/coder/.local-seed" ]; then
     fi
 fi
 
-# ─── 3. Restore Claude config if missing ─────────────────────────────────────
+# ─── 4. Restore Claude config if missing ─────────────────────────────────────
 # .claude.json lives in $HOME (homeDir volume), but .claude/ backups live on
 # the separate dataDir volume. Restore the latest backup if config is gone.
 if [ ! -f "${HOME}/.claude.json" ]; then
@@ -45,7 +67,7 @@ if [ ! -f "${HOME}/.claude.json" ]; then
     fi
 fi
 
-# ─── 4. Auto-update ──────────────────────────────────────────────────────────
+# ─── 5. Auto-update ──────────────────────────────────────────────────────────
 if [ "${POWERCODE_AUTO_UPDATE:-0}" = "1" ]; then
     echo "[powercode] auto-updating provider..."
     if [ -d "/opt/local-seed" ] && command -v "${POWERCODE_COMMAND:-claude}" >/dev/null 2>&1; then
@@ -57,7 +79,7 @@ if [ "${POWERCODE_AUTO_UPDATE:-0}" = "1" ]; then
     fi
 fi
 
-# ─── 5. Firewall ─────────────────────────────────────────────────────────────
+# ─── 6. Firewall ─────────────────────────────────────────────────────────────
 if [ "${POWERCODE_FIREWALL_DISABLED:-0}" = "1" ]; then
     echo "[powercode] firewall disabled"
 else
@@ -65,7 +87,7 @@ else
     sudo /usr/local/bin/init-firewall.sh || echo "[powercode] warning: firewall init failed"
 fi
 
-# ─── 6. RTK ──────────────────────────────────────────────────────────────────
+# ─── 7. RTK ──────────────────────────────────────────────────────────────────
 if [ "${POWERCODE_RTK_DISABLED:-0}" = "1" ]; then
     echo "[powercode] RTK disabled — removing hooks"
     find /home -name ".claude" -type d 2>/dev/null | while read -r dir; do
@@ -78,5 +100,5 @@ if [ "${POWERCODE_RTK_DISABLED:-0}" = "1" ]; then
     fi
 fi
 
-# ─── 7. Execute ──────────────────────────────────────────────────────────────
+# ─── 8. Execute ──────────────────────────────────────────────────────────────
 exec "$@"

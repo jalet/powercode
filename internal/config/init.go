@@ -36,6 +36,23 @@ enabled = true
 
 [rtk]
 enabled = true
+
+# [aws]
+# enabled = true
+# backend = "bedrock"
+# region  = "eu-west-1"
+#
+# Static credentials (CI / service accounts):
+#   access_key_env  = "AWS_ACCESS_KEY_ID"
+#   secret_key_env  = "AWS_SECRET_ACCESS_KEY"
+#   session_token_env = "AWS_SESSION_TOKEN"
+#
+# SSO via corporate IdP (employees):
+#   sso_profile = "my-corp-profile"
+#
+# Assume role (chained from SSO or static):
+#   role_arn          = "arn:aws:iam::123456789012:role/BedrockAccess"
+#   role_session_name = "powercode"
 `, name)
 
 	return os.WriteFile(LocalConfigFile, []byte(content), 0644)

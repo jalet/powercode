@@ -5,3 +5,4 @@ dist/
 .idea/
 .vscode/
 cmd/powercode/build_context/
+powercode.toml

@@ -139,6 +139,33 @@ func Merge(dst, src *Config) {
 	if src.RTK.Enabled != nil {
 		dst.RTK.Enabled = src.RTK.Enabled
 	}
+	if src.AWS.Enabled {
+		dst.AWS.Enabled = true
+	}
+	if src.AWS.Backend != "" {
+		dst.AWS.Backend = src.AWS.Backend
+	}
+	if src.AWS.Region != "" {
+		dst.AWS.Region = src.AWS.Region
+	}
+	if src.AWS.AccessKeyEnv != "" {
+		dst.AWS.AccessKeyEnv = src.AWS.AccessKeyEnv
+	}
+	if src.AWS.SecretKeyEnv != "" {
+		dst.AWS.SecretKeyEnv = src.AWS.SecretKeyEnv
+	}
+	if src.AWS.SessionTokenEnv != "" {
+		dst.AWS.SessionTokenEnv = src.AWS.SessionTokenEnv
+	}
+	if src.AWS.SSOProfile != "" {
+		dst.AWS.SSOProfile = src.AWS.SSOProfile
+	}
+	if src.AWS.RoleARN != "" {
+		dst.AWS.RoleARN = src.AWS.RoleARN
+	}
+	if src.AWS.RoleSessionName != "" {
+		dst.AWS.RoleSessionName = src.AWS.RoleSessionName
+	}
 }
 
 // ApplyDefaults fills in zero-value fields with sensible defaults.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 
@@ -37,11 +38,13 @@ func BuildRunArgs(
 		args = append(args, "--cap-add=NET_ADMIN", "--cap-add=NET_RAW")
 	}
 
-	// Secret mount (API key via file, never plain env var)
-	cleanup, err := secret.Mount(apiKey, &args)
+	// Secret mounts (API key + AWS creds via files, never plain env vars)
+	var cleanups []func()
+	apiKeyCleanup, err := secret.Mount(apiKey, &args)
 	if err != nil {
 		return nil, func() {}, err
 	}
+	cleanups = append(cleanups, apiKeyCleanup)
 
 	// Non-secret env vars
 	rtkEnabled := cfg.RTK.Enabled == nil || *cfg.RTK.Enabled
@@ -51,8 +54,80 @@ func BuildRunArgs(
 	if !firewallEnabled {
 		args = append(args, "-e", "POWERCODE_FIREWALL_DISABLED=1")
 	}
-	if len(cfg.Firewall.ExtraDomains) > 0 {
-		args = append(args, "-e", "POWERCODE_EXTRA_DOMAINS="+strings.Join(cfg.Firewall.ExtraDomains, ","))
+
+	// Collect firewall extra domains (may be extended by AWS)
+	extraDomains := cfg.Firewall.ExtraDomains[:]
+
+	// --- AWS Bedrock ---
+	if cfg.AWS.Enabled {
+		args = append(args, "-e", fmt.Sprintf("POWERCODE_AWS_BACKEND=%s", cfg.AWS.Backend))
+		args = append(args, "-e", fmt.Sprintf("POWERCODE_AWS_REGION=%s", cfg.AWS.Region))
+
+		if cfg.AWS.SSOProfile != "" {
+			// SSO auth — mount AWS config and SSO token cache read-only
+			home, _ := os.UserHomeDir()
+
+			// Mount profile definitions (NOT credentials file)
+			awsConfigPath := filepath.Join(home, ".aws", "config")
+			if _, err := os.Stat(awsConfigPath); err == nil {
+				args = append(args, "-v", fmt.Sprintf("%s:/home/node/.aws/config:ro", awsConfigPath))
+			}
+
+			// Mount SSO token cache (short-lived tokens from `aws sso login`)
+			awsSSOPath := filepath.Join(home, ".aws", "sso")
+			if _, err := os.Stat(awsSSOPath); err == nil {
+				args = append(args, "-v", fmt.Sprintf("%s:/home/node/.aws/sso:ro", awsSSOPath))
+			}
+
+			args = append(args, "-e", fmt.Sprintf("AWS_PROFILE=%s", cfg.AWS.SSOProfile))
+
+		} else if cfg.AWS.AccessKeyEnv != "" {
+			// Static credentials — mount as secret files
+			accessKey := os.Getenv(cfg.AWS.AccessKeyEnv)
+			secretKey := os.Getenv(cfg.AWS.SecretKeyEnv)
+			sessionToken := os.Getenv(cfg.AWS.SessionTokenEnv)
+
+			cleanup, err := secret.MountNamed(accessKey, "aws_access_key_id", &args)
+			if err != nil {
+				return nil, func() {}, err
+			}
+			cleanups = append(cleanups, cleanup)
+
+			cleanup, err = secret.MountNamed(secretKey, "aws_secret_key", &args)
+			if err != nil {
+				return nil, func() {}, err
+			}
+			cleanups = append(cleanups, cleanup)
+
+			if sessionToken != "" {
+				cleanup, err := secret.MountNamed(sessionToken, "aws_session_token", &args)
+				if err != nil {
+					return nil, func() {}, err
+				}
+				cleanups = append(cleanups, cleanup)
+			}
+		}
+
+		// Whitelist Bedrock endpoints in firewall
+		region := cfg.AWS.Region
+		awsDomains := []string{
+			fmt.Sprintf("bedrock-runtime.%s.amazonaws.com", region),
+			fmt.Sprintf("bedrock.%s.amazonaws.com", region),
+			fmt.Sprintf("sts.%s.amazonaws.com", region),
+			"sts.amazonaws.com",
+		}
+		if cfg.AWS.SSOProfile != "" {
+			awsDomains = append(awsDomains,
+				fmt.Sprintf("portal.sso.%s.amazonaws.com", region),
+				fmt.Sprintf("oidc.%s.amazonaws.com", region),
+				"signin.aws.amazon.com",
+			)
+		}
+		extraDomains = append(extraDomains, awsDomains...)
+	}
+
+	if len(extraDomains) > 0 {
+		args = append(args, "-e", "POWERCODE_EXTRA_DOMAINS="+strings.Join(extraDomains, ","))
 	}
 	if len(prov.Domains) > 0 {
 		args = append(args, "-e", "POWERCODE_PROVIDER_DOMAINS="+strings.Join(prov.Domains, ","))
@@ -83,7 +158,14 @@ func BuildRunArgs(
 		args = append(args, cfg.ProviderArgs...)
 	}
 
-	return args, cleanup, nil
+	// Combined cleanup function for all secrets
+	combinedCleanup := func() {
+		for _, c := range cleanups {
+			c()
+		}
+	}
+
+	return args, combinedCleanup, nil
 }
 
 // Run executes docker with the given args, attaching stdio.
@@ -106,6 +188,14 @@ func PrintSummary(cfg *config.Config, prov provider.Provider, mounts []paths.Mou
 	_, _ = fmt.Fprintf(w, "  container\t%s\n", containerName)
 	_, _ = fmt.Fprintf(w, "  firewall\t%v\n", cfg.Firewall.Enabled == nil || *cfg.Firewall.Enabled)
 	_, _ = fmt.Fprintf(w, "  rtk\t%v\n", cfg.RTK.Enabled == nil || *cfg.RTK.Enabled)
+	if cfg.AWS.Enabled {
+		_, _ = fmt.Fprintf(w, "  aws\t%s (%s)\n", cfg.AWS.Backend, cfg.AWS.Region)
+		if cfg.AWS.SSOProfile != "" {
+			_, _ = fmt.Fprintf(w, "  aws auth\tSSO profile %q\n", cfg.AWS.SSOProfile)
+		} else {
+			_, _ = fmt.Fprintf(w, "  aws auth\tstatic credentials\n")
+		}
+	}
 	if len(cfg.ProviderArgs) > 0 {
 		_, _ = fmt.Fprintf(w, "  args\t%s\n", strings.Join(cfg.ProviderArgs, " "))
 	}
