@@ -68,12 +68,34 @@ func Load() (*Config, error) {
 	}
 
 	local := &Config{}
-	if err := decodeIfExists(LocalConfigFile, local); err != nil {
-		return nil, err
+	if localPath := findLocalConfig(); localPath != "" {
+		if err := decodeIfExists(localPath, local); err != nil {
+			return nil, err
+		}
 	}
 	Merge(cfg, local)
 
 	return cfg, nil
+}
+
+// findLocalConfig walks up from the current directory looking for powercode.toml,
+// the same way git searches for .git. Returns the path if found, empty string otherwise.
+func findLocalConfig() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	for {
+		candidate := filepath.Join(dir, LocalConfigFile)
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
 }
 
 func decodeIfExists(path string, dst interface{}) error {
