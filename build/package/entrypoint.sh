@@ -15,13 +15,16 @@ if [ -n "${POWERCODE_AWS_BACKEND:-}" ]; then
 
     # Static credentials from secret files
     if [ -f /run/secrets/aws_access_key_id ]; then
-        export AWS_ACCESS_KEY_ID=$(cat /run/secrets/aws_access_key_id)
+        AWS_ACCESS_KEY_ID=$(cat /run/secrets/aws_access_key_id)
+        export AWS_ACCESS_KEY_ID
     fi
     if [ -f /run/secrets/aws_secret_key ]; then
-        export AWS_SECRET_ACCESS_KEY=$(cat /run/secrets/aws_secret_key)
+        AWS_SECRET_ACCESS_KEY=$(cat /run/secrets/aws_secret_key)
+        export AWS_SECRET_ACCESS_KEY
     fi
     if [ -f /run/secrets/aws_session_token ]; then
-        export AWS_SESSION_TOKEN=$(cat /run/secrets/aws_session_token)
+        AWS_SESSION_TOKEN=$(cat /run/secrets/aws_session_token)
+        export AWS_SESSION_TOKEN
     fi
 
     # SSO: no action needed — AWS SDK reads from mounted
