@@ -88,6 +88,14 @@ else
 fi
 
 # ─── 7. RTK ──────────────────────────────────────────────────────────────────
+# Re-run rtk init if hooks are missing (e.g. homeDir volume pre-dates RTK setup).
+if [ "${POWERCODE_RTK_DISABLED:-0}" != "1" ] && command -v rtk >/dev/null 2>&1; then
+    if [ ! -f "${HOME}/.claude/hooks/rtk-rewrite.sh" ]; then
+        echo "[powercode] RTK hooks missing — running rtk init..."
+        rtk init -g --auto-patch 2>&1 || echo "[powercode] warning: rtk init failed"
+    fi
+fi
+
 if [ "${POWERCODE_RTK_DISABLED:-0}" = "1" ]; then
     echo "[powercode] RTK disabled — removing hooks"
     find /home -name ".claude" -type d 2>/dev/null | while read -r dir; do
