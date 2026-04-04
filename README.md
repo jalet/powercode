@@ -33,20 +33,22 @@ powercode run
 
 ## Commands
 
-| Command                    | Description                              |
-|----------------------------|------------------------------------------|
-| `powercode run`            | Launch an agent container                |
-| `powercode build`          | Build the provider Docker image          |
-| `powercode init`           | Create `powercode.toml` in current dir   |
-| `powercode ps`             | List running containers                  |
-| `powercode stop <name>`    | Stop a container                         |
-| `powercode shell <name>`   | Open a bash shell in a container         |
-| `powercode update <name>`  | Update the provider package              |
+| Command                         | Description                              |
+|---------------------------------|------------------------------------------|
+| `powercode run`                 | Launch an agent container                |
+| `powercode build`               | Build the provider Docker image          |
+| `powercode init`                | Create `powercode.toml` in current dir   |
+| `powercode completion [bash\|zsh\|fish]` | Generate shell completion scripts |
+| `powercode ps`                  | List running containers                  |
+| `powercode stop <name>`         | Stop a container                         |
+| `powercode shell <name>`        | Open a bash shell in a container         |
+| `powercode update <name>`       | Update the provider package              |
 
 ## Documentation
 
 - **[Getting started](docs/tutorial-getting-started.md)** — step-by-step from install to your first session
 - **[Configure a project](docs/how-to-configure.md)** — `powercode.toml` reference and config precedence
+- **[Shell completions](docs/how-to-shell-completions.md)** — enable bash, zsh, or fish completions
 - **[Switch providers](docs/how-to-switch-providers.md)** — use Codex, Gemini, or Aider instead of Claude
 - **[Manage the firewall](docs/how-to-firewall.md)** — whitelist extra domains or disable the firewall
 - **[Persistent data](docs/how-to-persistent-data.md)** — where config and history are stored

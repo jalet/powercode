@@ -144,5 +144,6 @@ The next time you run `powercode run`, Claude Code picks up where you left off.
 ## Next steps
 
 - [Configure a project](how-to-configure.md) — adjust firewall domains, auto-update, and more
+- [Shell completions](how-to-shell-completions.md) — enable tab-completion in bash, zsh, or fish
 - [Switch providers](how-to-switch-providers.md) — use Codex, Gemini, or Aider instead
 - [Manage the firewall](how-to-firewall.md) — whitelist domains for your dependencies
