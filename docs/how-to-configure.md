@@ -69,11 +69,23 @@ enabled = true
 
 [aws]
 # Run the agent against AWS Bedrock instead of the Anthropic API.
-# See: https://docs.powercode.sh/how-to-aws-bedrock for details.
+# See: docs/how-to-aws-bedrock.md for details.
 # enabled = true
 # backend = "bedrock"
 # region = "eu-west-1"
 # sso_profile = "my-profile"
+
+[plugins]
+# Marketplace plugins (claude only) — enabled by name on every run.
+# marketplace = ["github", "brave-search"]
+#
+# Custom / private MCP servers — merged into ~/.claude/settings.json at startup.
+# [[plugins.custom]]
+# name    = "internal-tool"
+# command = "npx"
+# args    = ["-y", "@company/internal-mcp"]
+# [plugins.custom.env]
+# INTERNAL_API_KEY = "INTERNAL_API_KEY_ENV"  # container var = host env var name
 ```
 
 ## Common patterns

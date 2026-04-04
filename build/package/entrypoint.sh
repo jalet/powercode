@@ -108,5 +108,17 @@ if [ "${POWERCODE_RTK_DISABLED:-0}" = "1" ]; then
     fi
 fi
 
-# ─── 8. Execute ──────────────────────────────────────────────────────────────
+# ─── 8. Custom MCP servers ───────────────────────────────────────────────────
+if [ -n "${POWERCODE_MCP_SERVERS:-}" ]; then
+    settings="${HOME}/.claude/settings.json"
+    [ -f "$settings" ] || echo '{}' > "$settings"
+    if jq --argjson s "$POWERCODE_MCP_SERVERS" '.mcpServers = (.mcpServers // {}) * $s' \
+            "$settings" > /tmp/settings.json; then
+        mv /tmp/settings.json "$settings"
+    else
+        echo "[powercode] warning: failed to merge MCP servers into settings.json"
+    fi
+fi
+
+# ─── 9. Execute ──────────────────────────────────────────────────────────────
 exec "$@"

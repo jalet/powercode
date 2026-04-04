@@ -348,6 +348,94 @@ func TestBuildRunArgs_AWSFirewallDomains_Static(t *testing.T) {
 	}
 }
 
+func TestBuildRunArgs_MarketplacePlugins(t *testing.T) {
+	cfg := baseConfig("proj")
+	cfg.Plugins.Marketplace = []string{"github", "brave-search"}
+	args := buildArgs(t, cfg, "", nil)
+
+	// Expect: ..., image, claude, --mcp-server, github, --mcp-server, brave-search
+	n := len(args)
+	if n < 6 {
+		t.Fatalf("args too short: %v", args)
+	}
+	if args[n-6] != "powercode:latest" {
+		t.Errorf("expected image at n-6, got %q", args[n-6])
+	}
+	if args[n-5] != "claude" {
+		t.Errorf("expected claude at n-5, got %q", args[n-5])
+	}
+	if args[n-4] != "--mcp-server" || args[n-3] != "github" {
+		t.Errorf("expected --mcp-server github at n-4/n-3, got %q %q", args[n-4], args[n-3])
+	}
+	if args[n-2] != "--mcp-server" || args[n-1] != "brave-search" {
+		t.Errorf("expected --mcp-server brave-search at n-2/n-1, got %q %q", args[n-2], args[n-1])
+	}
+}
+
+func TestBuildRunArgs_MarketplaceBeforeProviderArgs(t *testing.T) {
+	cfg := baseConfig("proj")
+	cfg.Plugins.Marketplace = []string{"github"}
+	cfg.ProviderArgs = []string{"--dangerously-skip-permissions"}
+	args := buildArgs(t, cfg, "", nil)
+
+	// Order must be: image, claude, --mcp-server, github, --dangerously-skip-permissions
+	n := len(args)
+	if n < 5 {
+		t.Fatalf("args too short: %v", args)
+	}
+	if args[n-3] != "--mcp-server" || args[n-2] != "github" {
+		t.Errorf("expected --mcp-server github before provider_args, got %q %q", args[n-3], args[n-2])
+	}
+	if args[n-1] != "--dangerously-skip-permissions" {
+		t.Errorf("expected --dangerously-skip-permissions last, got %q", args[n-1])
+	}
+}
+
+func TestBuildRunArgs_CustomMCPServers(t *testing.T) {
+	t.Setenv("MY_SECRET_ENV", "my-secret-value")
+
+	cfg := baseConfig("proj")
+	cfg.Plugins.Custom = []config.MCPServer{
+		{
+			Name:    "internal",
+			Command: "npx",
+			Args:    []string{"-y", "@company/server"},
+			Env:     map[string]string{"API_KEY": "MY_SECRET_ENV"},
+		},
+	}
+	args := buildArgs(t, cfg, "", nil)
+
+	// Check POWERCODE_MCP_SERVERS env var is present and contains expected JSON
+	found := ""
+	for i, a := range args {
+		if a == "-e" && i+1 < len(args) && strings.HasPrefix(args[i+1], "POWERCODE_MCP_SERVERS=") {
+			found = args[i+1]
+			break
+		}
+	}
+	if found == "" {
+		t.Fatal("expected POWERCODE_MCP_SERVERS env var in args")
+	}
+	if !strings.Contains(found, `"internal"`) {
+		t.Errorf("expected server name in JSON, got %q", found)
+	}
+	if !strings.Contains(found, `"npx"`) {
+		t.Errorf("expected command in JSON, got %q", found)
+	}
+	if !strings.Contains(found, `"my-secret-value"`) {
+		t.Errorf("expected resolved env var value in JSON, got %q", found)
+	}
+}
+
+func TestBuildRunArgs_NoPlugins_NoMCPEnv(t *testing.T) {
+	args := buildArgs(t, baseConfig("proj"), "", nil)
+	for _, a := range args {
+		if strings.Contains(a, "POWERCODE_MCP_SERVERS") {
+			t.Errorf("unexpected POWERCODE_MCP_SERVERS when no custom plugins: %q", a)
+		}
+	}
+}
+
 func TestBuildRunArgs_AWSSessionTokenOptional(t *testing.T) {
 	t.Setenv("AWS_ACCESS_KEY_ID", "key")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")

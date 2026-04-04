@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -149,13 +150,34 @@ func BuildRunArgs(
 	args = append(args, "-v", fmt.Sprintf("%s:/commandhistory", histDir))
 	args = append(args, "-v", fmt.Sprintf("%s:/usr/local/share/npm-global", npmDir))
 
+	// Plugins
+	if prov.Command == "claude" {
+		// Marketplace plugins: pass as --mcp-server CLI flags.
+		// Custom servers: serialise to JSON and merge into settings.json via entrypoint.
+		if len(cfg.Plugins.Custom) > 0 {
+			mcpJSON, err := mcpServersJSON(cfg.Plugins.Custom)
+			if err != nil {
+				return nil, func() {}, err
+			}
+			args = append(args, "-e", "POWERCODE_MCP_SERVERS="+mcpJSON)
+		}
+	}
+
 	// Image
 	args = append(args, cfg.Image)
 
-	// CMD override: pass provider command + extra args (entrypoint uses exec "$@")
-	if len(cfg.ProviderArgs) > 0 {
+	// CMD override: provider command + marketplace plugin flags + user provider_args.
+	// entrypoint uses exec "$@" so anything here becomes the process command.
+	var providerCLIArgs []string
+	if prov.Command == "claude" {
+		for _, name := range cfg.Plugins.Marketplace {
+			providerCLIArgs = append(providerCLIArgs, "--mcp-server", name)
+		}
+	}
+	providerCLIArgs = append(providerCLIArgs, cfg.ProviderArgs...)
+	if len(providerCLIArgs) > 0 {
 		args = append(args, prov.Command)
-		args = append(args, cfg.ProviderArgs...)
+		args = append(args, providerCLIArgs...)
 	}
 
 	// Combined cleanup function for all secrets
@@ -177,6 +199,33 @@ func Run(args []string) error {
 	return cmd.Run()
 }
 
+// mcpServersJSON serialises custom MCP server definitions to the JSON object
+// expected by Claude's settings.json .mcpServers key. Env values are resolved
+// from host environment variables at call time.
+func mcpServersJSON(servers []config.MCPServer) (string, error) {
+	type serverDef struct {
+		Command string            `json:"command"`
+		Args    []string          `json:"args,omitempty"`
+		Env     map[string]string `json:"env,omitempty"`
+	}
+	m := make(map[string]serverDef, len(servers))
+	for _, s := range servers {
+		var env map[string]string
+		if len(s.Env) > 0 {
+			env = make(map[string]string, len(s.Env))
+			for containerVar, hostVar := range s.Env {
+				env[containerVar] = os.Getenv(hostVar)
+			}
+		}
+		m[s.Name] = serverDef{Command: s.Command, Args: s.Args, Env: env}
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return "", fmt.Errorf("encoding mcp servers: %w", err)
+	}
+	return string(b), nil
+}
+
 // PrintSummary prints a formatted launch summary to stdout.
 func PrintSummary(cfg *config.Config, prov provider.Provider, mounts []paths.Mount, containerName, apiKey string) {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
@@ -195,6 +244,16 @@ func PrintSummary(cfg *config.Config, prov provider.Provider, mounts []paths.Mou
 		} else {
 			_, _ = fmt.Fprintf(w, "  aws auth\tstatic credentials\n")
 		}
+	}
+	if len(cfg.Plugins.Marketplace) > 0 {
+		_, _ = fmt.Fprintf(w, "  plugins\t%s\n", strings.Join(cfg.Plugins.Marketplace, ", "))
+	}
+	if len(cfg.Plugins.Custom) > 0 {
+		names := make([]string, len(cfg.Plugins.Custom))
+		for i, s := range cfg.Plugins.Custom {
+			names[i] = s.Name
+		}
+		_, _ = fmt.Fprintf(w, "  custom mcp\t%s\n", strings.Join(names, ", "))
 	}
 	if len(cfg.ProviderArgs) > 0 {
 		_, _ = fmt.Fprintf(w, "  args\t%s\n", strings.Join(cfg.ProviderArgs, " "))

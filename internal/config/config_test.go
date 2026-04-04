@@ -256,6 +256,59 @@ sso_profile = "test-profile"
 	}
 }
 
+func TestMerge_Plugins_Marketplace(t *testing.T) {
+	dst := &Config{Plugins: PluginsConfig{Marketplace: []string{"github"}}}
+	src := &Config{Plugins: PluginsConfig{Marketplace: []string{"brave-search", "slack"}}}
+	Merge(dst, src)
+	if len(dst.Plugins.Marketplace) != 2 || dst.Plugins.Marketplace[0] != "brave-search" {
+		t.Errorf("expected marketplace=[brave-search slack], got %v", dst.Plugins.Marketplace)
+	}
+}
+
+func TestMerge_Plugins_MarketplacePreserved(t *testing.T) {
+	dst := &Config{Plugins: PluginsConfig{Marketplace: []string{"github"}}}
+	src := &Config{}
+	Merge(dst, src)
+	if len(dst.Plugins.Marketplace) != 1 || dst.Plugins.Marketplace[0] != "github" {
+		t.Errorf("expected marketplace=[github] preserved, got %v", dst.Plugins.Marketplace)
+	}
+}
+
+func TestMerge_Plugins_Custom(t *testing.T) {
+	dst := &Config{}
+	src := &Config{Plugins: PluginsConfig{Custom: []MCPServer{{Name: "internal", Command: "npx"}}}}
+	Merge(dst, src)
+	if len(dst.Plugins.Custom) != 1 || dst.Plugins.Custom[0].Name != "internal" {
+		t.Errorf("expected custom=[internal], got %v", dst.Plugins.Custom)
+	}
+}
+
+func TestLoad_WithPluginsSection(t *testing.T) {
+	defer inTempDir(t)()
+
+	toml := `
+[plugins]
+marketplace = ["github", "brave-search"]
+
+[[plugins.custom]]
+name    = "internal"
+command = "npx"
+args    = ["-y", "@company/server"]
+`
+	_ = os.WriteFile(LocalConfigFile, []byte(toml), 0644)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Plugins.Marketplace) != 2 || cfg.Plugins.Marketplace[0] != "github" {
+		t.Errorf("expected marketplace=[github brave-search], got %v", cfg.Plugins.Marketplace)
+	}
+	if len(cfg.Plugins.Custom) != 1 || cfg.Plugins.Custom[0].Name != "internal" {
+		t.Errorf("expected 1 custom server named internal, got %v", cfg.Plugins.Custom)
+	}
+}
+
 func TestLoad_WithoutAWSSection(t *testing.T) {
 	defer inTempDir(t)()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

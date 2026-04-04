@@ -15,17 +15,33 @@ const (
 
 // Config holds the merged configuration for a powercode project.
 type Config struct {
-	Name       string         `toml:"name"`
-	Provider   string         `toml:"provider"`
-	Folders    []string       `toml:"folders"`
-	Image      string         `toml:"image"`
-	APIKeyEnv  string         `toml:"api_key_env"`
+	Name         string         `toml:"name"`
+	Provider     string         `toml:"provider"`
+	Folders      []string       `toml:"folders"`
+	Image        string         `toml:"image"`
+	APIKeyEnv    string         `toml:"api_key_env"`
 	AutoUpdate   bool           `toml:"auto_update"`
 	ProviderArgs []string       `toml:"provider_args"`
-	Firewall   FirewallConfig `toml:"firewall"`
-	RTK        RTKConfig      `toml:"rtk"`
-	Logging    LoggingConfig  `toml:"logging"`
-	AWS        AWSConfig      `toml:"aws"`
+	Firewall     FirewallConfig `toml:"firewall"`
+	RTK          RTKConfig      `toml:"rtk"`
+	Logging      LoggingConfig  `toml:"logging"`
+	AWS          AWSConfig      `toml:"aws"`
+	Plugins      PluginsConfig  `toml:"plugins"`
+}
+
+// PluginsConfig declares Claude MCP plugins to enable on container start.
+type PluginsConfig struct {
+	Marketplace []string    `toml:"marketplace"`
+	Custom      []MCPServer `toml:"custom"`
+}
+
+// MCPServer defines a custom (non-marketplace) MCP server.
+// Env maps container env var names to host env var names whose values are read at runtime.
+type MCPServer struct {
+	Name    string            `toml:"name"`
+	Command string            `toml:"command"`
+	Args    []string          `toml:"args"`
+	Env     map[string]string `toml:"env"`
 }
 
 // FirewallConfig controls the container network firewall.
@@ -165,6 +181,12 @@ func Merge(dst, src *Config) {
 	}
 	if src.AWS.RoleSessionName != "" {
 		dst.AWS.RoleSessionName = src.AWS.RoleSessionName
+	}
+	if len(src.Plugins.Marketplace) > 0 {
+		dst.Plugins.Marketplace = src.Plugins.Marketplace
+	}
+	if len(src.Plugins.Custom) > 0 {
+		dst.Plugins.Custom = src.Plugins.Custom
 	}
 }
 

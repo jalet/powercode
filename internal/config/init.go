@@ -25,9 +25,8 @@ folders = ["."]
 auto_update = false
 # Extra arguments passed directly to the provider command.
 # Examples:
-#   Claude: ["--dangerously-skip-permissions", "--mcp-server", "github"]
-#   Codex:  ["--model", "o3"]
-#   Aider:  ["--model", "sonnet", "--auto-commits"]
+#   Codex: ["--model", "o3"]
+#   Aider: ["--model", "sonnet", "--auto-commits"]
 # provider_args = []
 
 [firewall]
@@ -36,6 +35,19 @@ enabled = true
 
 [rtk]
 enabled = true
+
+# [plugins]
+# # Public marketplace plugins (claude only) — enabled by name via --mcp-server
+# marketplace = ["github", "brave-search"]
+#
+# # Custom / private MCP servers — merged into ~/.claude/settings.json at startup
+# [[plugins.custom]]
+# name    = "internal-tool"
+# command = "npx"
+# args    = ["-y", "@company/internal-mcp"]
+# [plugins.custom.env]
+# # container var name = host env var name (values are resolved at runtime)
+# INTERNAL_API_KEY = "INTERNAL_API_KEY_ENV"
 
 # [aws]
 # enabled = true
