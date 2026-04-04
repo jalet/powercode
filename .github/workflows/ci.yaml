@@ -20,7 +20,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - uses: golangci/golangci-lint-action@v7
+      - name: Copy build context
+        run: cp -r build/package cmd/powercode/build_context
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.11.4
 

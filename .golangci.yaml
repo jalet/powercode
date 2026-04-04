@@ -4,21 +4,17 @@ run:
   timeout: 5m
 
 linters:
+  default: standard
   enable:
-    - govet
-    - errcheck
-    - staticcheck
-    - ineffassign
     - revive
   settings:
     revive:
       rules:
         - name: exported
           disabled: true
-
-issues:
-  exclude-rules:
-    - path: _test\.go
-      linters:
-        - errcheck
-        - staticcheck
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
+          - staticcheck
