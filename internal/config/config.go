@@ -16,15 +16,15 @@ const (
 // GlobalConfig is the subset of Config settable in the global config file.
 // Project-specific fields (Name, Folders, Plugins, ProviderArgs) are not allowed here.
 type GlobalConfig struct {
-	Provider   string        `toml:"provider"`
-	Image      string        `toml:"image"`
-	APIKeyEnv  string        `toml:"api_key_env"`
-	AutoUpdate bool          `toml:"auto_update"`
+	Provider   string         `toml:"provider"`
+	Image      string         `toml:"image"`
+	APIKeyEnv  string         `toml:"api_key_env"`
+	AutoUpdate bool           `toml:"auto_update"`
 	Firewall   FirewallConfig `toml:"firewall"`
-	RTK        RTKConfig     `toml:"rtk"`
-	Logging    LoggingConfig `toml:"logging"`
-	AWS        AWSConfig     `toml:"aws"`
-	Git        GitConfig     `toml:"git"`
+	RTK        RTKConfig      `toml:"rtk"`
+	Logging    LoggingConfig  `toml:"logging"`
+	AWS        AWSConfig      `toml:"aws"`
+	Git        GitConfig      `toml:"git"`
 }
 
 // Config holds the merged configuration for a powercode project.
