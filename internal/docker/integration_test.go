@@ -22,7 +22,7 @@ func TestIntegration_ImageHasBinaries(t *testing.T) {
 		"which rtk",
 		"test -x /usr/local/bin/entrypoint.sh",
 		"test -x /usr/local/bin/init-firewall.sh",
-		"test -d /home/node/.local-seed",
+		"test -d /opt/local-seed",
 		"test \"$POWERCODE_PROVIDER\" = \"claude\"",
 		"test \"$POWERCODE_COMMAND\" = \"claude\"",
 	}
