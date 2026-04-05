@@ -10,8 +10,22 @@ import (
 const (
 	LocalConfigFile  = "powercode.toml"
 	GlobalConfigDir  = "powercode"
-	GlobalConfigFile = "config.toml"
+	GlobalConfigFile = "global.toml"
 )
+
+// GlobalConfig is the subset of Config settable in the global config file.
+// Project-specific fields (Name, Folders, Plugins, ProviderArgs) are not allowed here.
+type GlobalConfig struct {
+	Provider   string        `toml:"provider"`
+	Image      string        `toml:"image"`
+	APIKeyEnv  string        `toml:"api_key_env"`
+	AutoUpdate bool          `toml:"auto_update"`
+	Firewall   FirewallConfig `toml:"firewall"`
+	RTK        RTKConfig     `toml:"rtk"`
+	Logging    LoggingConfig `toml:"logging"`
+	AWS        AWSConfig     `toml:"aws"`
+	Git        GitConfig     `toml:"git"`
+}
 
 // Config holds the merged configuration for a powercode project.
 type Config struct {
@@ -33,6 +47,7 @@ type Config struct {
 // GitConfig controls git integration (SSH agent forwarding, identity).
 type GitConfig struct {
 	SSHAgent bool `toml:"ssh_agent"`
+	GPGAgent bool `toml:"gpg_agent"`
 }
 
 // PluginsConfig declares Claude MCP plugins to enable on container start.
@@ -93,12 +108,11 @@ type AWSConfig struct {
 
 // Load reads the global config then the local config, merging local over global.
 func Load() (*Config, error) {
-	cfg := &Config{}
-
-	globalPath := GlobalConfigPath()
-	if err := decodeIfExists(globalPath, cfg); err != nil {
+	global := &GlobalConfig{}
+	if err := decodeIfExists(GlobalConfigPath(), global); err != nil {
 		return nil, err
 	}
+	cfg := globalToConfig(global)
 
 	local := &Config{}
 	if localPath := findLocalConfig(); localPath != "" {
@@ -109,6 +123,21 @@ func Load() (*Config, error) {
 	Merge(cfg, local)
 
 	return cfg, nil
+}
+
+// globalToConfig converts a GlobalConfig into a Config, copying only the globally-settable fields.
+func globalToConfig(g *GlobalConfig) *Config {
+	return &Config{
+		Provider:   g.Provider,
+		Image:      g.Image,
+		APIKeyEnv:  g.APIKeyEnv,
+		AutoUpdate: g.AutoUpdate,
+		Firewall:   g.Firewall,
+		RTK:        g.RTK,
+		Logging:    g.Logging,
+		AWS:        g.AWS,
+		Git:        g.Git,
+	}
 }
 
 // findLocalConfig walks up from the current directory looking for powercode.toml,
@@ -245,7 +274,7 @@ func GlobalConfigPath() string {
 		home, _ := os.UserHomeDir()
 		base = filepath.Join(home, ".config")
 	}
-	return filepath.Join(base, "powercode", "config.toml")
+	return filepath.Join(base, GlobalConfigDir, GlobalConfigFile)
 }
 
 // BoolPtr returns a pointer to the given bool value.

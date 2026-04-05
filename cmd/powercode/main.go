@@ -24,11 +24,11 @@ var containerFS embed.FS
 
 // run flags
 var (
-	flagName        string
-	flagFolders     []string
-	flagImage       string
-	flagProvider    string
-	flagAPIKey      string
+	flagName         string
+	flagFolders      []string
+	flagImage        string
+	flagProvider     string
+	flagAPIKey       string
 	flagProviderArgs []string
 
 	flagFirewall    *bool
@@ -414,8 +414,8 @@ func statsCmd() *cobra.Command {
 
 func completionCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:       "completion [bash|zsh|fish]",
-		Short:     "Generate shell completion scripts",
+		Use:   "completion [bash|zsh|fish]",
+		Short: "Generate shell completion scripts",
 		Long: `Generate shell completion scripts for powercode.
 
 Bash:

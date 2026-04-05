@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"text/tabwriter"
 
@@ -127,6 +128,15 @@ func BuildRunArgs(
 		extraDomains = append(extraDomains, awsDomains...)
 	}
 
+	// npm registry — needed when enabled_plugins or custom servers use npx.
+	// Collected here so it feeds into POWERCODE_EXTRA_DOMAINS below.
+	if prov.Command == "claude" && needsNPM(cfg) {
+		extraDomains = append(extraDomains,
+			"registry.npmjs.org",
+			"cdn.jsdelivr.net",
+		)
+	}
+
 	if len(extraDomains) > 0 {
 		args = append(args, "-e", "POWERCODE_EXTRA_DOMAINS="+strings.Join(extraDomains, ","))
 	}
@@ -139,14 +149,29 @@ func BuildRunArgs(
 
 	// SSH agent forwarding
 	if cfg.Git.SSHAgent {
-		if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
-			args = append(args, "-v", sock+":/tmp/ssh-agent.sock")
-			args = append(args, "-e", "SSH_AUTH_SOCK=/tmp/ssh-agent.sock")
+		sshSock, sshMount := sshAgentArgs(runtime.GOOS)
+		if sshSock != "" {
+			args = append(args, "-v", sshMount)
+			args = append(args, "-e", "SSH_AUTH_SOCK="+sshSock)
 		}
 		home, _ := os.UserHomeDir()
 		gitconfigPath := filepath.Join(home, ".gitconfig")
 		if _, err := os.Stat(gitconfigPath); err == nil {
 			args = append(args, "-v", gitconfigPath+":"+prov.HomeDir+"/.gitconfig:ro")
+		}
+	}
+
+	// GPG agent forwarding
+	if cfg.Git.GPGAgent {
+		home, _ := os.UserHomeDir()
+		hostSock := gpgAgentSocket(runtime.GOOS, home)
+		if hostSock != "" {
+			if _, err := os.Stat(hostSock); err == nil {
+				containerSock := prov.HomeDir + "/.gnupg/S.gpg-agent"
+				args = append(args, "-v", hostSock+":"+containerSock)
+				args = append(args, "-e", "GNUPGHOME="+prov.HomeDir+"/.gnupg")
+				args = append(args, "-e", "POWERCODE_GPG_AGENT=1")
+			}
 		}
 	}
 
@@ -187,13 +212,6 @@ func BuildRunArgs(
 				args = append(args, "-e", "GITHUB_TOKEN="+tok)
 			}
 		}
-		// npm registry — needed when enabled_plugins or custom servers use npx.
-		if needsNPM(cfg) {
-			extraDomains = append(extraDomains,
-				"registry.npmjs.org",
-				"cdn.jsdelivr.net",
-			)
-		}
 	}
 
 	// Image
@@ -221,6 +239,34 @@ func BuildRunArgs(
 	}
 
 	return args, combinedCleanup, nil
+}
+
+// sshAgentArgs returns the container socket path and the -v mount argument for
+// SSH agent forwarding. On darwin, Docker Desktop provides a well-known socket
+// that proxies the macOS SSH agent; on other platforms the host SSH_AUTH_SOCK
+// is mounted directly. Returns empty strings if no socket is available.
+func sshAgentArgs(goos string) (containerSock, mountArg string) {
+	if goos == "darwin" {
+		// Docker Desktop (macOS) proxies the host SSH agent at this path.
+		// $SSH_AUTH_SOCK on macOS is a launchd socket that is not accessible
+		// inside the Docker Desktop Linux VM, so we cannot bind-mount it.
+		const sock = "/run/host-services/ssh-auth.sock"
+		return sock, sock + ":" + sock
+	}
+	if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
+		return "/tmp/ssh-agent.sock", sock + ":/tmp/ssh-agent.sock"
+	}
+	return "", ""
+}
+
+// gpgAgentSocket returns the host-side GPG socket path to forward.
+// On macOS the extra-socket (~/.gnupg/S.gpg-agent.extra) is designed for
+// remote clients; on Linux the standard socket is used directly.
+func gpgAgentSocket(goos, home string) string {
+	if goos == "darwin" {
+		return filepath.Join(home, ".gnupg", "S.gpg-agent.extra")
+	}
+	return filepath.Join(home, ".gnupg", "S.gpg-agent")
 }
 
 // Run executes docker with the given args, attaching stdio.
@@ -322,6 +368,7 @@ func PrintSummary(cfg *config.Config, prov provider.Provider, mounts []paths.Mou
 	_, _ = fmt.Fprintf(w, "  firewall\t%v\n", cfg.Firewall.Enabled == nil || *cfg.Firewall.Enabled)
 	_, _ = fmt.Fprintf(w, "  rtk\t%v\n", cfg.RTK.Enabled == nil || *cfg.RTK.Enabled)
 	_, _ = fmt.Fprintf(w, "  ssh agent\t%v\n", cfg.Git.SSHAgent)
+	_, _ = fmt.Fprintf(w, "  gpg agent\t%v\n", cfg.Git.GPGAgent)
 	if cfg.AWS.Enabled {
 		_, _ = fmt.Fprintf(w, "  aws\t%s (%s)\n", cfg.AWS.Backend, cfg.AWS.Region)
 		if cfg.AWS.SSOProfile != "" {

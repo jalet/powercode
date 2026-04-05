@@ -42,7 +42,7 @@ func TestLoad_GlobalOnly(t *testing.T) {
 	if err := os.MkdirAll(globalDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(globalDir, "config.toml"), []byte(`provider = "codex"`+"\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(globalDir, GlobalConfigFile), []byte(`provider = "codex"`+"\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -63,7 +63,7 @@ func TestLoad_LocalOverridesGlobal(t *testing.T) {
 
 	globalDir := filepath.Join(xdg, "powercode")
 	_ = os.MkdirAll(globalDir, 0755)
-	_ = os.WriteFile(filepath.Join(globalDir, "config.toml"), []byte(`name = "global-name"`+"\n"), 0644)
+	_ = os.WriteFile(filepath.Join(globalDir, GlobalConfigFile), []byte(`name = "global-name"`+"\n"), 0644)
 	_ = os.WriteFile(LocalConfigFile, []byte(`name = "local-name"`+"\n"), 0644)
 
 	cfg, err := Load()
@@ -355,6 +355,34 @@ github_token_env = "GITHUB_TOKEN"
 	}
 	if cfg.Plugins.GitHubTokenEnv != "GITHUB_TOKEN" {
 		t.Errorf("expected github_token_env=GITHUB_TOKEN, got %q", cfg.Plugins.GitHubTokenEnv)
+	}
+}
+
+func TestLoad_GlobalPluginsIgnored(t *testing.T) {
+	defer inTempDir(t)()
+
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+
+	globalDir := filepath.Join(xdg, "powercode")
+	_ = os.MkdirAll(globalDir, 0755)
+	globalContent := `
+provider = "claude"
+
+[plugins]
+marketplace = ["github"]
+`
+	_ = os.WriteFile(filepath.Join(globalDir, GlobalConfigFile), []byte(globalContent), 0644)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Provider != "claude" {
+		t.Errorf("expected provider=claude, got %q", cfg.Provider)
+	}
+	if len(cfg.Plugins.Marketplace) != 0 {
+		t.Errorf("expected plugins.marketplace to be ignored in global config, got %v", cfg.Plugins.Marketplace)
 	}
 }
 

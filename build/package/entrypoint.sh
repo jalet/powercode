@@ -137,7 +137,19 @@ if [ -n "${POWERCODE_PLUGIN_SETTINGS:-}" ]; then
     fi
 fi
 
-# ─── 10. GitHub token — rewrite URLs to authenticated HTTPS ──────────────────
+# ─── 10. GPG agent forwarding ────────────────────────────────────────────────
+# When a GPG socket is forwarded from the host, suppress any locally-started
+# gpg-agent so it cannot shadow the forwarded socket, then fix permissions.
+if [ "${POWERCODE_GPG_AGENT:-0}" = "1" ]; then
+    gpgconf --kill gpg-agent 2>/dev/null || true
+    if [ -d "${HOME}/.gnupg" ]; then
+        chmod 700 "${HOME}/.gnupg"
+        [ -S "${HOME}/.gnupg/S.gpg-agent" ] && chmod 600 "${HOME}/.gnupg/S.gpg-agent"
+    fi
+    echo "[powercode] GPG agent forwarded from host"
+fi
+
+# ─── 11. GitHub token — rewrite URLs to authenticated HTTPS ──────────────────
 # When GITHUB_TOKEN is set, rewrite plain HTTPS GitHub URLs to token-auth.
 # Also rewrite SSH URLs, but only when SSH_AUTH_SOCK is absent — if an SSH
 # agent is forwarded we want git to use SSH for workspace remotes.
@@ -148,5 +160,5 @@ if [ -n "${GITHUB_TOKEN:-}" ]; then
     git config --global url."https://x-access-token:${GITHUB_TOKEN}@github.com/".insteadOf "https://github.com/"
 fi
 
-# ─── 11. Execute ─────────────────────────────────────────────────────────────
+# ─── 12. Execute ─────────────────────────────────────────────────────────────
 exec "$@"

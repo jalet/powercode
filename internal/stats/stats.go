@@ -28,21 +28,21 @@ type RTKStats struct {
 
 // RTKSummary holds aggregate statistics.
 type RTKSummary struct {
-	TotalCommands  int     `json:"total_commands"`
-	TotalInput     int     `json:"total_input"`
-	TotalOutput    int     `json:"total_output"`
-	TotalSaved     int     `json:"total_saved"`
-	AvgSavingsPct  float64 `json:"avg_savings_pct"`
+	TotalCommands int     `json:"total_commands"`
+	TotalInput    int     `json:"total_input"`
+	TotalOutput   int     `json:"total_output"`
+	TotalSaved    int     `json:"total_saved"`
+	AvgSavingsPct float64 `json:"avg_savings_pct"`
 }
 
 // RTKDaily holds per-day statistics.
 type RTKDaily struct {
-	Date        string  `json:"date"`
-	Commands    int     `json:"commands"`
-	InputTokens int     `json:"input_tokens"`
-	OutputTokens int    `json:"output_tokens"`
-	SavedTokens int     `json:"saved_tokens"`
-	SavingsPct  float64 `json:"savings_pct"`
+	Date         string  `json:"date"`
+	Commands     int     `json:"commands"`
+	InputTokens  int     `json:"input_tokens"`
+	OutputTokens int     `json:"output_tokens"`
+	SavedTokens  int     `json:"saved_tokens"`
+	SavingsPct   float64 `json:"savings_pct"`
 }
 
 // RTKWeekly holds per-week statistics.

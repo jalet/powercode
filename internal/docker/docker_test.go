@@ -1,6 +1,9 @@
 package docker
 
 import (
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -496,11 +499,22 @@ func TestBuildRunArgs_SSHAgentForwarded(t *testing.T) {
 	cfg.Git.SSHAgent = true
 	args := buildArgs(t, cfg, "", nil)
 
-	if !hasArgContaining(args, "/tmp/ssh-agent.sock") {
-		t.Error("expected SSH agent socket bind mount")
-	}
-	if !hasArgContaining(args, "SSH_AUTH_SOCK=/tmp/ssh-agent.sock") {
-		t.Error("expected SSH_AUTH_SOCK env var pointing to container socket path")
+	if runtime.GOOS == "darwin" {
+		// On macOS, Docker Desktop's fixed socket is used regardless of SSH_AUTH_SOCK.
+		const want = "/run/host-services/ssh-auth.sock"
+		if !hasArgContaining(args, want) {
+			t.Errorf("expected Docker Desktop SSH socket %q in args", want)
+		}
+		if !hasArgContaining(args, "SSH_AUTH_SOCK="+want) {
+			t.Errorf("expected SSH_AUTH_SOCK=%q", want)
+		}
+	} else {
+		if !hasArgContaining(args, "/tmp/ssh-agent.sock") {
+			t.Error("expected SSH agent socket bind mount")
+		}
+		if !hasArgContaining(args, "SSH_AUTH_SOCK=/tmp/ssh-agent.sock") {
+			t.Error("expected SSH_AUTH_SOCK env var pointing to container socket path")
+		}
 	}
 }
 
@@ -515,6 +529,146 @@ func TestBuildRunArgs_SSHAgentDisabled(t *testing.T) {
 		if strings.Contains(a, "SSH_AUTH_SOCK") {
 			t.Errorf("unexpected SSH_AUTH_SOCK when ssh_agent=false: %q", a)
 		}
+	}
+}
+
+// ─── sshAgentArgs helper tests ───────────────────────────────────────────────
+
+func TestSSHAgentArgs_Darwin(t *testing.T) {
+	sock, mount := sshAgentArgs("darwin")
+	const want = "/run/host-services/ssh-auth.sock"
+	if sock != want {
+		t.Errorf("sock = %q, want %q", sock, want)
+	}
+	if mount != want+":"+want {
+		t.Errorf("mount = %q, want %q", mount, want+":"+want)
+	}
+}
+
+func TestSSHAgentArgs_Linux(t *testing.T) {
+	t.Setenv("SSH_AUTH_SOCK", "/tmp/test-agent.sock")
+	sock, mount := sshAgentArgs("linux")
+	if sock != "/tmp/ssh-agent.sock" {
+		t.Errorf("sock = %q, want /tmp/ssh-agent.sock", sock)
+	}
+	if !strings.Contains(mount, "/tmp/test-agent.sock") {
+		t.Errorf("mount %q should reference host SSH_AUTH_SOCK", mount)
+	}
+}
+
+func TestSSHAgentArgs_LinuxMissing(t *testing.T) {
+	t.Setenv("SSH_AUTH_SOCK", "")
+	sock, mount := sshAgentArgs("linux")
+	if sock != "" || mount != "" {
+		t.Errorf("expected empty when SSH_AUTH_SOCK unset, got sock=%q mount=%q", sock, mount)
+	}
+}
+
+// ─── gpgAgentSocket helper tests ─────────────────────────────────────────────
+
+func TestGPGAgentSocket_Darwin(t *testing.T) {
+	got := gpgAgentSocket("darwin", "/home/user")
+	want := filepath.Join("/home/user", ".gnupg", "S.gpg-agent.extra")
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestGPGAgentSocket_Linux(t *testing.T) {
+	got := gpgAgentSocket("linux", "/home/user")
+	want := filepath.Join("/home/user", ".gnupg", "S.gpg-agent")
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// ─── BuildRunArgs GPG forwarding tests ───────────────────────────────────────
+
+func TestBuildRunArgs_GPGAgentForwarded(t *testing.T) {
+	// Create a temp dir that mimics ~/.gnupg with a socket file.
+	tmpHome := t.TempDir()
+	gnupgDir := filepath.Join(tmpHome, ".gnupg")
+	if err := os.MkdirAll(gnupgDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	// Determine which socket filename this platform expects.
+	sockName := "S.gpg-agent"
+	if runtime.GOOS == "darwin" {
+		sockName = "S.gpg-agent.extra"
+	}
+	sockPath := filepath.Join(gnupgDir, sockName)
+
+	// Create a placeholder file — the production code only calls os.Stat to
+	// check existence, not to verify the socket type.
+	if err := os.WriteFile(sockPath, nil, 0600); err != nil {
+		t.Fatalf("creating test socket placeholder: %v", err)
+	}
+
+	// Patch os.UserHomeDir by overriding via the helper directly.
+	// Since gpgAgentSocket accepts home as a parameter we test it directly;
+	// for BuildRunArgs we need the real home to contain the socket.
+	// Use t.Setenv to redirect HOME so os.UserHomeDir returns our temp dir.
+	t.Setenv("HOME", tmpHome)
+
+	cfg := baseConfig("proj")
+	cfg.Git.GPGAgent = true
+	args := buildArgs(t, cfg, "", nil)
+
+	if !hasArgContaining(args, "S.gpg-agent") {
+		t.Error("expected GPG socket bind mount")
+	}
+	if !hasArgContaining(args, "GNUPGHOME=") {
+		t.Error("expected GNUPGHOME env var")
+	}
+	if !hasArgContaining(args, "POWERCODE_GPG_AGENT=1") {
+		t.Error("expected POWERCODE_GPG_AGENT=1 env var")
+	}
+}
+
+func TestBuildRunArgs_GPGAgentDisabled(t *testing.T) {
+	cfg := baseConfig("proj")
+	cfg.Git.GPGAgent = false
+	args := buildArgs(t, cfg, "", nil)
+
+	for _, a := range args {
+		if strings.Contains(a, "POWERCODE_GPG_AGENT") || strings.Contains(a, "GNUPGHOME") {
+			t.Errorf("unexpected GPG arg when gpg_agent=false: %q", a)
+		}
+	}
+}
+
+func TestBuildRunArgs_GPGAgentSocketMissing(t *testing.T) {
+	// Point HOME at a dir with no .gnupg — socket stat will fail, no mounts added.
+	t.Setenv("HOME", t.TempDir())
+
+	cfg := baseConfig("proj")
+	cfg.Git.GPGAgent = true
+	args := buildArgs(t, cfg, "", nil)
+
+	for _, a := range args {
+		if strings.Contains(a, "POWERCODE_GPG_AGENT") {
+			t.Errorf("unexpected GPG arg when socket absent: %q", a)
+		}
+	}
+}
+
+// ─── macOS SSH agent via BuildRunArgs ────────────────────────────────────────
+
+func TestBuildRunArgs_SSHAgentMacOS(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("Docker Desktop SSH socket only applies on macOS")
+	}
+	cfg := baseConfig("proj")
+	cfg.Git.SSHAgent = true
+	args := buildArgs(t, cfg, "", nil)
+
+	const want = "/run/host-services/ssh-auth.sock"
+	if !hasArgContaining(args, want) {
+		t.Errorf("expected Docker Desktop SSH socket %q in args", want)
+	}
+	if !hasArgContaining(args, "SSH_AUTH_SOCK="+want) {
+		t.Errorf("expected SSH_AUTH_SOCK pointing to %q", want)
 	}
 }
 
