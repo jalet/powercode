@@ -1,8 +1,6 @@
 package docker
 
 import (
-	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -561,95 +559,6 @@ func TestSSHAgentArgs_LinuxMissing(t *testing.T) {
 	sock, mount := sshAgentArgs("linux")
 	if sock != "" || mount != "" {
 		t.Errorf("expected empty when SSH_AUTH_SOCK unset, got sock=%q mount=%q", sock, mount)
-	}
-}
-
-// ─── gpgAgentSocket helper tests ─────────────────────────────────────────────
-
-func TestGPGAgentSocket_Darwin(t *testing.T) {
-	got := gpgAgentSocket("darwin", "/home/user")
-	want := filepath.Join("/home/user", ".gnupg", "S.gpg-agent.extra")
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
-func TestGPGAgentSocket_Linux(t *testing.T) {
-	got := gpgAgentSocket("linux", "/home/user")
-	want := filepath.Join("/home/user", ".gnupg", "S.gpg-agent")
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
-// ─── BuildRunArgs GPG forwarding tests ───────────────────────────────────────
-
-func TestBuildRunArgs_GPGAgentForwarded(t *testing.T) {
-	// Create a temp dir that mimics ~/.gnupg with a socket file.
-	tmpHome := t.TempDir()
-	gnupgDir := filepath.Join(tmpHome, ".gnupg")
-	if err := os.MkdirAll(gnupgDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-
-	// Determine which socket filename this platform expects.
-	sockName := "S.gpg-agent"
-	if runtime.GOOS == "darwin" {
-		sockName = "S.gpg-agent.extra"
-	}
-	sockPath := filepath.Join(gnupgDir, sockName)
-
-	// Create a placeholder file — the production code only calls os.Stat to
-	// check existence, not to verify the socket type.
-	if err := os.WriteFile(sockPath, nil, 0600); err != nil {
-		t.Fatalf("creating test socket placeholder: %v", err)
-	}
-
-	// Patch os.UserHomeDir by overriding via the helper directly.
-	// Since gpgAgentSocket accepts home as a parameter we test it directly;
-	// for BuildRunArgs we need the real home to contain the socket.
-	// Use t.Setenv to redirect HOME so os.UserHomeDir returns our temp dir.
-	t.Setenv("HOME", tmpHome)
-
-	cfg := baseConfig("proj")
-	cfg.Git.GPGAgent = true
-	args := buildArgs(t, cfg, "", nil)
-
-	if !hasArgContaining(args, "S.gpg-agent") {
-		t.Error("expected GPG socket bind mount")
-	}
-	if !hasArgContaining(args, "GNUPGHOME=") {
-		t.Error("expected GNUPGHOME env var")
-	}
-	if !hasArgContaining(args, "POWERCODE_GPG_AGENT=1") {
-		t.Error("expected POWERCODE_GPG_AGENT=1 env var")
-	}
-}
-
-func TestBuildRunArgs_GPGAgentDisabled(t *testing.T) {
-	cfg := baseConfig("proj")
-	cfg.Git.GPGAgent = false
-	args := buildArgs(t, cfg, "", nil)
-
-	for _, a := range args {
-		if strings.Contains(a, "POWERCODE_GPG_AGENT") || strings.Contains(a, "GNUPGHOME") {
-			t.Errorf("unexpected GPG arg when gpg_agent=false: %q", a)
-		}
-	}
-}
-
-func TestBuildRunArgs_GPGAgentSocketMissing(t *testing.T) {
-	// Point HOME at a dir with no .gnupg — socket stat will fail, no mounts added.
-	t.Setenv("HOME", t.TempDir())
-
-	cfg := baseConfig("proj")
-	cfg.Git.GPGAgent = true
-	args := buildArgs(t, cfg, "", nil)
-
-	for _, a := range args {
-		if strings.Contains(a, "POWERCODE_GPG_AGENT") {
-			t.Errorf("unexpected GPG arg when socket absent: %q", a)
-		}
 	}
 }
 

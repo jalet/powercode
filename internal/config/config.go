@@ -47,7 +47,6 @@ type Config struct {
 // GitConfig controls git integration (SSH agent forwarding, identity).
 type GitConfig struct {
 	SSHAgent bool `toml:"ssh_agent"`
-	GPGAgent bool `toml:"gpg_agent"`
 }
 
 // PluginsConfig declares Claude MCP plugins to enable on container start.

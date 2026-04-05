@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/jalet/powercode/internal/config"
 	"github.com/jalet/powercode/internal/paths"
@@ -161,20 +160,6 @@ func BuildRunArgs(
 		}
 	}
 
-	// GPG agent forwarding
-	if cfg.Git.GPGAgent {
-		home, _ := os.UserHomeDir()
-		hostSock := gpgAgentSocket(runtime.GOOS, home)
-		if hostSock != "" {
-			if _, err := os.Stat(hostSock); err == nil {
-				containerSock := prov.HomeDir + "/.gnupg/S.gpg-agent"
-				args = append(args, "-v", hostSock+":"+containerSock)
-				args = append(args, "-e", "GNUPGHOME="+prov.HomeDir+"/.gnupg")
-				args = append(args, "-e", "POWERCODE_GPG_AGENT=1")
-			}
-		}
-	}
-
 	// Workspace volume mounts
 	for _, m := range mounts {
 		args = append(args, "-v", fmt.Sprintf("%s:%s", m.HostPath, m.ContainerPath))
@@ -257,16 +242,6 @@ func sshAgentArgs(goos string) (containerSock, mountArg string) {
 		return "/tmp/ssh-agent.sock", sock + ":/tmp/ssh-agent.sock"
 	}
 	return "", ""
-}
-
-// gpgAgentSocket returns the host-side GPG socket path to forward.
-// On macOS the extra-socket (~/.gnupg/S.gpg-agent.extra) is designed for
-// remote clients; on Linux the standard socket is used directly.
-func gpgAgentSocket(goos, home string) string {
-	if goos == "darwin" {
-		return filepath.Join(home, ".gnupg", "S.gpg-agent.extra")
-	}
-	return filepath.Join(home, ".gnupg", "S.gpg-agent")
 }
 
 // Run executes docker with the given args, attaching stdio.
@@ -358,56 +333,75 @@ func pluginSettingsJSON(registries []config.RegistryConfig, enabled []string) (s
 
 // PrintSummary prints a formatted launch summary to stdout.
 func PrintSummary(cfg *config.Config, prov provider.Provider, mounts []paths.Mount, containerName, apiKey string) {
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(w, "\n  powercode — launching container")
-	_, _ = fmt.Fprintln(w, "  ─────────────────────────────────")
-	_, _ = fmt.Fprintf(w, "  project\t%s\n", cfg.Name)
-	_, _ = fmt.Fprintf(w, "  provider\t%s\n", prov.Name)
-	_, _ = fmt.Fprintf(w, "  image\t%s\n", cfg.Image)
-	_, _ = fmt.Fprintf(w, "  container\t%s\n", containerName)
-	_, _ = fmt.Fprintf(w, "  firewall\t%v\n", cfg.Firewall.Enabled == nil || *cfg.Firewall.Enabled)
-	_, _ = fmt.Fprintf(w, "  rtk\t%v\n", cfg.RTK.Enabled == nil || *cfg.RTK.Enabled)
-	_, _ = fmt.Fprintf(w, "  ssh agent\t%v\n", cfg.Git.SSHAgent)
-	_, _ = fmt.Fprintf(w, "  gpg agent\t%v\n", cfg.Git.GPGAgent)
+	row := func(key, val string) {
+		fmt.Printf("    %-12s %s\n", key, val)
+	}
+
+	fmt.Println()
+	fmt.Println("  powercode — launching container")
+	fmt.Println()
+
+	// ── global ───────────────────────────────────────────────────────────────
+	fmt.Println("  global")
+	row("provider", prov.Name)
+	row("image", cfg.Image)
+	if apiKey != "" {
+		row("api key", "set (via secret file)")
+	} else {
+		row("api key", "not set (interactive login)")
+	}
 	if cfg.AWS.Enabled {
-		_, _ = fmt.Fprintf(w, "  aws\t%s (%s)\n", cfg.AWS.Backend, cfg.AWS.Region)
+		awsAuth := "static creds"
 		if cfg.AWS.SSOProfile != "" {
-			_, _ = fmt.Fprintf(w, "  aws auth\tSSO profile %q\n", cfg.AWS.SSOProfile)
-		} else {
-			_, _ = fmt.Fprintf(w, "  aws auth\tstatic credentials\n")
+			awsAuth = "SSO · " + cfg.AWS.SSOProfile
 		}
+		row("aws", fmt.Sprintf("%s (%s) · %s", cfg.AWS.Backend, cfg.AWS.Region, awsAuth))
+	}
+	fw := onOff(cfg.Firewall.Enabled == nil || *cfg.Firewall.Enabled)
+	rtk := onOff(cfg.RTK.Enabled == nil || *cfg.RTK.Enabled)
+	ssh := onOff(cfg.Git.SSHAgent)
+	row("runtime", fmt.Sprintf("firewall %s · rtk %s · ssh %s", fw, rtk, ssh))
+
+	fmt.Println()
+
+	// ── project ───────────────────────────────────────────────────────────────
+	fmt.Println("  project")
+	row("name", cfg.Name)
+	row("container", containerName)
+	if len(cfg.ProviderArgs) > 0 {
+		row("args", strings.Join(cfg.ProviderArgs, " "))
 	}
 	if len(cfg.Plugins.Marketplace) > 0 {
-		_, _ = fmt.Fprintf(w, "  plugins\t%s\n", strings.Join(cfg.Plugins.Marketplace, ", "))
+		row("mcp", strings.Join(cfg.Plugins.Marketplace, ", "))
 	}
 	if len(cfg.Plugins.Custom) > 0 {
 		names := make([]string, len(cfg.Plugins.Custom))
 		for i, s := range cfg.Plugins.Custom {
 			names[i] = s.Name
 		}
-		_, _ = fmt.Fprintf(w, "  custom mcp\t%s\n", strings.Join(names, ", "))
+		row("custom mcp", strings.Join(names, ", "))
 	}
 	if len(cfg.Plugins.Registries) > 0 {
 		names := make([]string, len(cfg.Plugins.Registries))
 		for i, r := range cfg.Plugins.Registries {
 			names[i] = r.Name
 		}
-		_, _ = fmt.Fprintf(w, "  registries\t%s\n", strings.Join(names, ", "))
+		row("registries", strings.Join(names, ", "))
 	}
 	if len(cfg.Plugins.EnabledPlugins) > 0 {
-		_, _ = fmt.Fprintf(w, "  enabled plugins\t%s\n", strings.Join(cfg.Plugins.EnabledPlugins, ", "))
-	}
-	if len(cfg.ProviderArgs) > 0 {
-		_, _ = fmt.Fprintf(w, "  args\t%s\n", strings.Join(cfg.ProviderArgs, " "))
-	}
-	if apiKey != "" {
-		_, _ = fmt.Fprintf(w, "  api key\tset (via secret file)\n")
-	} else {
-		_, _ = fmt.Fprintf(w, "  api key\tnot set (interactive login)\n")
+		row("enabled", strings.Join(cfg.Plugins.EnabledPlugins, ", "))
 	}
 	for _, m := range mounts {
-		_, _ = fmt.Fprintf(w, "  mount\t%s → %s\n", m.HostPath, m.ContainerPath)
+		row("mount", m.HostPath+" → "+m.ContainerPath)
 	}
-	_, _ = fmt.Fprintln(w)
-	_ = w.Flush()
+
+	fmt.Println()
+}
+
+// onOff formats a boolean as "on" or "off".
+func onOff(v bool) string {
+	if v {
+		return "on"
+	}
+	return "off"
 }
